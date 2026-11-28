@@ -10,6 +10,7 @@ import '../tasks/task.dart';
 import 'project.dart';
 import 'project_logo.dart';
 import '../app_theme.dart';
+import '../widgets/ellipsis_text.dart';
 import '../widgets/activity_icon.dart';
 
 /// Solid sidebar fill; the traffic lights sit on top of it.
@@ -429,10 +430,9 @@ class _SidebarItemState extends State<_SidebarItem> {
                     children: [
                       SizedBox(width: 18, child: Center(child: widget.leading)),
                       Expanded(
-                        child: Text(
+                        // The whole name in a tooltip when it's cut off.
+                        child: EllipsisText(
                           widget.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13.5,
                             // Readable on the accent when selected.

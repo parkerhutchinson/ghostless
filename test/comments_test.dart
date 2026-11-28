@@ -57,6 +57,38 @@ void main() {
       expect(comments.forTask(t.id).single.body, 'Second');
     });
 
+    test('edited only by their author; the rest stays', () {
+      final posted = DateTime.utc(2026, 11, 24, 10);
+      final c = comments.add(
+        taskId: 'task',
+        authorId: 'me',
+        body: 'Frist',
+        now: posted,
+      )!;
+      final before = store.all(ActivityRepository.collection).length;
+
+      expect(comments.edit(c.id, authorId: 'sam', body: 'Hijacked'), isNull);
+      expect(comments.edit(c.id, authorId: 'me', body: '  \n '), isNull);
+      expect(comments.edit(c.id, authorId: 'me', body: 'Frist'), isNull);
+      expect(comments.edit('nope', authorId: 'me', body: 'Hi'), isNull);
+      expect(comments.get(c.id)!.body, 'Frist');
+
+      final edited = comments.edit(
+        c.id,
+        authorId: 'me',
+        body: '# **First**',
+      )!;
+      // Formatting beyond bold and links is dropped, as when posting.
+      expect(edited.body, '**First**');
+      final stored = comments.get(c.id)!;
+      expect(stored.body, '**First**');
+      expect(stored.taskId, 'task');
+      expect(stored.authorId, 'me');
+      expect(stored.createdAt, posted);
+      // An edit tells nobody.
+      expect(store.all(ActivityRepository.collection).length, before);
+    });
+
     test('counts per task, live', () async {
       final seen = <Map<String, int>>[];
       final sub = comments.watchCounts().listen(seen.add);

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
 import '../comments/task_comments.dart' show TaskComments;
+import '../tasks/form_buttons.dart' show deleteButtonStyle;
 import '../tasks/due_date.dart' show formatMonthDay, formatTime;
 import '../profiles/profile_avatar.dart';
 import '../profiles/profiles_scope.dart';
@@ -10,6 +11,7 @@ import '../projects/project.dart';
 import '../tasks/rich_text/rich_text_editor.dart';
 import '../tasks/task_card.dart' show TaskTable;
 import '../widgets/bottom_fade.dart';
+import '../widgets/left_menu_button.dart';
 import '../widgets/pane_dialog.dart';
 import '../widgets/watched.dart';
 import 'status_update.dart';
@@ -38,7 +40,57 @@ class _StatusDialog extends StatefulWidget {
 class _StatusDialogState extends State<_StatusDialog> {
   /// Starts at the project's status, so a plain update keeps it.
   late ProjectStatus? _status = widget.project.status;
-  final _body = RichTextController.fromMarkdown('');
+  var _body = RichTextController.fromMarkdown('');
+
+  /// The update being edited in the form (its id), if any; null when the
+  /// form is for a new one.
+  String? _editing;
+
+  /// The form with [status] picked and [body] written: blank for a new
+  /// update, or the one being edited.
+  void _fill(ProjectStatus? status, String body) {
+    final old = _body..removeListener(_changed);
+    _status = status;
+    _body = RichTextController.fromMarkdown(body)..addListener(_changed);
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  /// The form for a new update, starting at the project's status.
+  void _startNew() => setState(() {
+    _shown = null;
+    _editing = null;
+    _fill(widget.project.status, '');
+  });
+
+  /// [update] in the form, to change.
+  void _startEdit(StatusUpdate update) => setState(() {
+    _shown = update.id;
+    _editing = update.id;
+    _fill(update.status, update.body);
+  });
+
+  /// Back to [update] as it is, unchanged.
+  void _cancelEdit() => setState(() {
+    _editing = null;
+    _fill(widget.project.status, '');
+  });
+
+  /// Something changed in the update being edited.
+  bool _canSave(StatusUpdate update) =>
+      _status != null &&
+      (_status != update.status || _body.toMarkdown().trim() != update.body);
+
+  void _save(StatusUpdatesScope scope, StatusUpdate update) {
+    final me = scope.me(), status = _status;
+    if (me == null || status == null) return;
+    scope.repo.edit(
+      update,
+      authorId: me,
+      status: status,
+      body: _body.toMarkdown(),
+    );
+    _cancelEdit();
+  }
 
   @override
   void initState() {
@@ -104,6 +156,43 @@ class _StatusDialogState extends State<_StatusDialog> {
     );
   }
 
+  /// Deletes [update] (and its comments) once confirmed, then shows the
+  /// newest one left, or the form when there are none.
+  Future<void> _delete(
+    StatusUpdatesScope scope,
+    StatusUpdate update,
+    List<StatusUpdate> updates,
+  ) async {
+    final me = scope.me();
+    if (me == null) return;
+    final ok = await showPaneDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete status update?'),
+        content: const Text(
+          'It and its comments will be removed for everyone. The project '
+          'goes back to the status before it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: deleteButtonStyle(),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!(ok ?? false) || !mounted) return;
+    final next = updates.where((u) => u.id != update.id).firstOrNull;
+    if (scope.repo.delete(update, authorId: me)) {
+      setState(() => _shown = next?.id);
+    }
+  }
+
   /// The header across the top; under it the updates at the left and, at
   /// the right, the one clicked or the form for a new one.
   Widget _layout(
@@ -150,8 +239,13 @@ class _StatusDialogState extends State<_StatusDialog> {
                                       _UpdateRow(
                                         update: u,
                                         selected: u.id == shown?.id,
-                                        onTap: () =>
-                                            setState(() => _shown = u.id),
+                                        onTap: () => setState(() {
+                                          // Leaving an edit drops it.
+                                          if (_editing != u.id) {
+                                            _editing = null;
+                                          }
+                                          _shown = u.id;
+                                        }),
                                       ),
                                   ],
                                 ),
@@ -163,9 +257,25 @@ class _StatusDialogState extends State<_StatusDialog> {
               ),
               VerticalDivider(width: 1, thickness: 1, color: colors.cardBorder),
               Expanded(
-                child: shown != null
-                    ? _UpdateDetail(key: ValueKey(shown.id), update: shown)
-                    : _form(scope),
+                child: switch (shown) {
+                  // Being edited: the form, filled in with it.
+                  final shown? when shown.id == _editing => _form(
+                    scope,
+                    editing: shown,
+                  ),
+                  final shown? => _UpdateDetail(
+                    key: ValueKey(shown.id),
+                    update: shown,
+                    // Only its author can edit or delete it.
+                    onEdit: scope != null && scope.me() == shown.authorId
+                        ? () => _startEdit(shown)
+                        : null,
+                    onDelete: scope != null && scope.me() == shown.authorId
+                        ? () => _delete(scope, shown, updates)
+                        : null,
+                  ),
+                  null => _form(scope),
+                },
               ),
             ],
           ),
@@ -200,7 +310,7 @@ class _StatusDialogState extends State<_StatusDialog> {
             ),
           ),
           FilledButton.icon(
-            onPressed: newEnabled ? () => setState(() => _shown = null) : null,
+            onPressed: newEnabled ? _startNew : null,
             icon: const Icon(Symbols.add, size: 18),
             label: const Text('New status'),
           ),
@@ -223,7 +333,9 @@ class _StatusDialogState extends State<_StatusDialog> {
   }
 
   /// A new update: its status, what's happening, then Cancel and Post.
-  Widget _form(StatusUpdatesScope? scope) => Padding(
+  /// The form: a new update, or [editing] one (Save changes, and Cancel
+  /// goes back to it).
+  Widget _form(StatusUpdatesScope? scope, {StatusUpdate? editing}) => Padding(
     padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,15 +354,19 @@ class _StatusDialogState extends State<_StatusDialog> {
               ),
           ],
         ),
-        // Fills the room left: as many lines as fit under the toolbar
-        // (about 17px each at 13); a longer update scrolls.
+        // All the room down to the buttons. The box starts at half of it
+        // (as many lines as fit under the toolbar, about 17px each at 13)
+        // and grows as it's written; only past the room does it scroll.
         Expanded(
           child: LayoutBuilder(
             builder: (context, box) => BottomFadeScrollView(
               child: RichTextEditor(
                 controller: _body,
                 fontSize: 13,
-                minLines: ((box.maxHeight - 90) / 17.5).floor().clamp(3, 40),
+                minLines: ((box.maxHeight / 2 - 90) / 17.5).floor().clamp(
+                  3,
+                  40,
+                ),
                 hintText: 'What\'s happening? Progress, risks, what\'s next…',
               ),
             ),
@@ -261,13 +377,25 @@ class _StatusDialogState extends State<_StatusDialog> {
           spacing: 8,
           children: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: editing != null
+                  ? _cancelEdit
+                  : () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
-            FilledButton(
-              onPressed: scope != null && _canPost ? () => _post(scope) : null,
-              child: const Text('Post update'),
-            ),
+            if (editing != null)
+              FilledButton(
+                onPressed: scope != null && _canSave(editing)
+                    ? () => _save(scope, editing)
+                    : null,
+                child: const Text('Save changes'),
+              )
+            else
+              FilledButton(
+                onPressed: scope != null && _canPost
+                    ? () => _post(scope)
+                    : null,
+                child: const Text('Post update'),
+              ),
           ],
         ),
       ],
@@ -327,13 +455,9 @@ class _UpdateRowState extends State<_UpdateRow> {
               splashFactory: NoSplash.splashFactory,
               highlightColor: Colors.transparent,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: 52,
-                  ),
+                  constraints: const BoxConstraints(minHeight: 52),
                   child: IntrinsicHeight(
                     // The status at the left, the day it was posted at
                     // the right.
@@ -375,8 +499,19 @@ class _UpdateRowState extends State<_UpdateRow> {
 /// One update in full, at the dialog's right: its status, who posted it
 /// and when (the full date), then everything they wrote. Scrolls.
 class _UpdateDetail extends StatelessWidget {
-  const _UpdateDetail({super.key, required this.update});
+  const _UpdateDetail({
+    super.key,
+    required this.update,
+    this.onEdit,
+    this.onDelete,
+  });
   final StatusUpdate update;
+
+  /// Opens it in the form to change; null when it isn't ours.
+  final VoidCallback? onEdit;
+
+  /// Deletes it (asking first); null when it isn't ours to delete: no menu.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +529,53 @@ class _UpdateDetail extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 18,
               children: [
-                StatusLabel(update.status, fontSize: 18),
+                // The status, with its menu at the top right.
+                Row(
+                  children: [
+                    Expanded(child: StatusLabel(update.status, fontSize: 18)),
+                    // The app's ⋯ menu, as on task cards and columns.
+                    if (onDelete case final delete?)
+                      LeftMenuButton<VoidCallback>(
+                        tooltip: 'Update options',
+                        iconSize: 17,
+                        padding: EdgeInsets.zero,
+                        buttonSize: 26,
+                        style: colors.menuButtonStyle,
+                        icon: Icon(Symbols.more_horiz),
+                        onSelected: (action) => action(),
+                        constraints: const BoxConstraints(minWidth: 180),
+                        itemBuilder: (_) => [
+                          if (onEdit case final edit?)
+                            PopupMenuItem(
+                              value: edit,
+                              height: 36,
+                              child: const Row(
+                                spacing: 10,
+                                children: [
+                                  Icon(Symbols.edit, size: 18),
+                                  Text('Edit update'),
+                                ],
+                              ),
+                            ),
+                          PopupMenuItem(
+                            value: delete,
+                            height: 36,
+                            child: Row(
+                              spacing: 10,
+                              children: [
+                                // Delete has no icon: a gap keeps it in line.
+                                const SizedBox(width: 18),
+                                Text(
+                                  'Delete update',
+                                  style: TextStyle(color: Colors.red.shade300),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
                 Row(
                   spacing: 10,
                   children: [

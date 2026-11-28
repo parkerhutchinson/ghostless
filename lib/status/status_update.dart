@@ -103,6 +103,66 @@ class StatusUpdateRepository {
     return update;
   }
 
+  /// Changes [update]'s status and what it says, when [authorId] posted
+  /// it; who, where and when stay. The project's status follows its latest
+  /// update, so editing that one changes it. Returns the changed update,
+  /// or null when nothing changed (someone else's, gone, or the same).
+  StatusUpdate? edit(
+    StatusUpdate update, {
+    required String authorId,
+    required ProjectStatus status,
+    required String body,
+  }) {
+    if (update.authorId != authorId) return null;
+    final stored = switch (_store.get(collection, update.id)) {
+      final json? => StatusUpdate.fromJson(update.id, json),
+      null => null,
+    };
+    if (stored == null) return null;
+    final text = body.trim();
+    if (stored.status == status && stored.body == text) return null;
+    final changed = StatusUpdate(
+      id: stored.id,
+      projectId: stored.projectId,
+      authorId: stored.authorId,
+      status: status,
+      body: text,
+      createdAt: stored.createdAt,
+    );
+    _store.put(collection, changed.id, changed.toJson());
+    _followLatest(changed.projectId);
+    return changed;
+  }
+
+  /// Sets [projectId]'s status to its latest update's (none without one).
+  void _followLatest(String projectId) {
+    final project = _projects.get(projectId);
+    if (project == null) return;
+    final latest = forProject(projectId).firstOrNull?.status;
+    if (project.status != latest) {
+      _projects.save(project.copyWith(status: latest));
+    }
+  }
+
+  /// Deletes [update] when [authorId] posted it, with its comments, and
+  /// sets the project's status back to the latest update left (none when
+  /// there are none). Returns whether it was deleted.
+  bool delete(StatusUpdate update, {required String authorId}) {
+    if (update.authorId != authorId) return false;
+    if (_store.get(collection, update.id) == null) return false;
+    _store.delete(collection, update.id);
+    // Its comments are on its id, as a task's are on the task's.
+    for (final MapEntry(:key, :value)
+        in _store.all(_comments).entries.toList()) {
+      if (value['taskId'] == update.id) _store.delete(_comments, key);
+    }
+    _followLatest(update.projectId);
+    return true;
+  }
+
+  /// Where comments are kept ([CommentRepository.collection]).
+  static const _comments = 'comments';
+
   static List<StatusUpdate> _of(
     Map<String, Map<String, Object?>> records,
     String projectId,

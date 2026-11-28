@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +21,8 @@ const commentTools = {RichTextTool.bold, RichTextTool.link};
 /// status dialog: [taskId] is then the update's id), oldest first: each with its
 /// author's photo, name and job title and when it was posted; then a box
 /// to write one (bold and links only). Comments are posted straight away,
-/// not with the form's Save. Nothing outside a [CommentsScope].
+/// not with the form's Save. Their author can edit or delete them.
+/// Nothing outside a [CommentsScope].
 class TaskComments extends StatefulWidget {
   const TaskComments({
     super.key,
@@ -57,7 +59,53 @@ class _TaskCommentsState extends State<TaskComments> {
   void dispose() {
     _draft.dispose();
     _focus.dispose();
+    _edit?.dispose();
+    _editFocus.dispose();
     super.dispose();
+  }
+
+  /// The comment being edited (one at a time), and its text.
+  String? _editing;
+  RichTextController? _edit;
+  final _editFocus = FocusNode();
+  bool _canSave = false;
+
+  void _editChanged() {
+    final can = _edit?.text.trim().isNotEmpty ?? false;
+    if (can != _canSave) setState(() => _canSave = can);
+  }
+
+  void _startEdit(Comment c) {
+    _endEdit();
+    setState(() {
+      _editing = c.id;
+      _edit = RichTextController.fromMarkdown(c.body)
+        ..addListener(_editChanged);
+      _canSave = c.body.trim().isNotEmpty;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editFocus.requestFocus();
+    });
+  }
+
+  void _saveEdit() {
+    final scope = CommentsScope.maybeOf(context);
+    final id = _editing, edit = _edit, me = scope?.me();
+    if (scope == null || id == null || edit == null || me == null) return;
+    if (!_canSave) return;
+    scope.repo.edit(id, authorId: me, body: edit.toMarkdown());
+    setState(_endEdit);
+  }
+
+  /// Stops editing, keeping the comment as it was (unless just saved).
+  void _endEdit() {
+    final old = _edit?..removeListener(_editChanged);
+    _editing = null;
+    _edit = null;
+    _canSave = false;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
   }
 
   bool _canPost = false;
@@ -105,6 +153,81 @@ class _TaskCommentsState extends State<TaskComments> {
     if (ok ?? false) repo?.delete(c.id);
   }
 
+  /// The comment being edited, in the box: Cancel (or Escape) keeps it
+  /// as it was, Save (or ⌘Return) changes it.
+  Widget _editBox(TextStyle muted) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.escape): () =>
+          setState(_endEdit),
+    },
+    child: _box(
+      controller: _edit!,
+      focus: _editFocus,
+      hint: 'Edit your comment',
+      onSubmit: _saveEdit,
+      footer: [
+        Text('⌘Return to save', style: muted),
+        const Spacer(),
+        TextButton(
+          style: formButtonStyle,
+          onPressed: () => setState(_endEdit),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 6),
+        FilledButton(
+          style: formButtonStyle,
+          onPressed: _canSave ? _saveEdit : null,
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+
+  /// A comment editor (bold and links only) with [footer] under it, in
+  /// one box outlined in the accent while [focus] has focus.
+  Widget _box({
+    required RichTextController controller,
+    required FocusNode focus,
+    required String hint,
+    required VoidCallback onSubmit,
+    required List<Widget> footer,
+  }) => ListenableBuilder(
+    listenable: focus,
+    builder: (context, child) => DecoratedBox(
+      // Over the contents, so the thicker focused line doesn't move them.
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: formRadius,
+        border: Border.all(
+          color: focus.hasFocus
+              ? Theme.of(context).colorScheme.primary
+              : context.colors.formBorder,
+          width: focus.hasFocus ? 2 : 1,
+        ),
+      ),
+      child: child,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RichTextEditor(
+          controller: controller,
+          focusNode: focus,
+          fontSize: widget.fontSize,
+          minLines: 2,
+          hintText: hint,
+          tools: commentTools,
+          onSubmit: onSubmit,
+          bordered: false,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+          child: Row(children: footer),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final scope = CommentsScope.maybeOf(context);
@@ -135,61 +258,31 @@ class _TaskCommentsState extends State<TaskComments> {
                 _CommentView(
                   comment: c,
                   fontSize: widget.fontSize,
+                  onEdit: c.authorId == me ? () => _startEdit(c) : null,
                   onDelete: c.authorId == me ? () => _delete(c) : null,
+                  editor: c.id == _editing ? _editBox(muted) : null,
                 ),
             // Writing one: the description's editor (bold and links
             // only), its toolbar, the text and the Comment button all in
             // one box, outlined in the accent while typing.
             if (widget.showBox)
-              ListenableBuilder(
-                listenable: _focus,
+              Padding(
                 // A little more room above it than between comments.
-                builder: (context, child) => Padding(
-                  padding: EdgeInsets.only(
-                    top: comments.isEmpty || !widget.showList ? 0 : 16,
-                  ),
-                  child: DecoratedBox(
-                    // Over the contents, so the thicker focused line doesn't
-                    // move them.
-                    position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(
-                      borderRadius: formRadius,
-                      border: Border.all(
-                        color: _focus.hasFocus
-                            ? Theme.of(context).colorScheme.primary
-                            : context.colors.formBorder,
-                        width: _focus.hasFocus ? 2 : 1,
-                      ),
-                    ),
-                    child: child,
-                  ),
+                padding: EdgeInsets.only(
+                  top: comments.isEmpty || !widget.showList ? 0 : 16,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    RichTextEditor(
-                      controller: _draft,
-                      focusNode: _focus,
-                      fontSize: widget.fontSize,
-                      minLines: 2,
-                      hintText: 'Write a comment',
-                      tools: commentTools,
-                      onSubmit: _post,
-                      bordered: false,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
-                      child: Row(
-                        children: [
-                          Text('⌘Return to post', style: muted),
-                          const Spacer(),
-                          FilledButton(
-                            style: formButtonStyle,
-                            onPressed: _canPost && me != null ? _post : null,
-                            child: const Text('Comment'),
-                          ),
-                        ],
-                      ),
+                child: _box(
+                  controller: _draft,
+                  focus: _focus,
+                  hint: 'Write a comment',
+                  onSubmit: _post,
+                  footer: [
+                    Text('⌘Return to post', style: muted),
+                    const Spacer(),
+                    FilledButton(
+                      style: formButtonStyle,
+                      onPressed: _canPost && me != null ? _post : null,
+                      child: const Text('Comment'),
                     ),
                   ],
                 ),
@@ -202,16 +295,21 @@ class _TaskCommentsState extends State<TaskComments> {
 }
 
 /// One comment: its author's photo, name and job title, when it was
-/// posted, and what it says. The author can delete it.
+/// posted, and what it says. The author can edit or delete it; while
+/// it's being edited, [editor] shows in place of the text.
 class _CommentView extends StatelessWidget {
   const _CommentView({
     required this.comment,
     required this.fontSize,
+    this.onEdit,
     this.onDelete,
+    this.editor,
   });
   final Comment comment;
   final double fontSize;
+  final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final Widget? editor;
 
   @override
   Widget build(BuildContext context) {
@@ -286,22 +384,38 @@ class _CommentView extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (onDelete case final delete?)
-                    IconButton(
-                      tooltip: 'Delete comment',
-                      onPressed: delete,
-                      iconSize: 14,
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size.square(20),
-                        minimumSize: const Size.square(20),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  if (editor == null) ...[
+                    if (onEdit case final edit?)
+                      IconButton(
+                        tooltip: 'Edit comment',
+                        onPressed: edit,
+                        iconSize: 14,
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size.square(20),
+                          minimumSize: const Size.square(20),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: Icon(Symbols.edit, color: colors.mutedText),
                       ),
-                      icon: Icon(Symbols.delete, color: colors.mutedText),
-                    ),
+                    if (onDelete case final delete?)
+                      IconButton(
+                        tooltip: 'Delete comment',
+                        onPressed: delete,
+                        iconSize: 14,
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size.square(20),
+                          minimumSize: const Size.square(20),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: Icon(Symbols.delete, color: colors.mutedText),
+                      ),
+                  ],
                 ],
               ),
-              RichTextView(markdown: comment.body, fontSize: fontSize),
+              editor ??
+                  RichTextView(markdown: comment.body, fontSize: fontSize),
             ],
           ),
         ),

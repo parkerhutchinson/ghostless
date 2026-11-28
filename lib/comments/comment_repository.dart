@@ -65,6 +65,27 @@ class CommentRepository {
     return comment;
   }
 
+  /// Changes what comment [id] says, when [authorId] wrote it. Only
+  /// paragraphs, bold and links are kept (see [commentMarkdown]); who
+  /// wrote it, where and when stay. Returns the changed comment, or null
+  /// when nothing changed: no such comment, someone else's, blank, or the
+  /// same text. Tells nobody (it was already told about).
+  Comment? edit(String id, {required String authorId, required String body}) {
+    final old = get(id);
+    if (old == null || old.authorId != authorId) return null;
+    final text = commentMarkdown(body);
+    if (text.trim().isEmpty || text == old.body) return null;
+    final changed = Comment(
+      id: id,
+      taskId: old.taskId,
+      authorId: old.authorId,
+      body: text,
+      createdAt: old.createdAt,
+    );
+    _store.put(collection, id, changed.toJson());
+    return changed;
+  }
+
   void delete(String id) => _store.delete(collection, id);
 
   static List<Comment> _of(
