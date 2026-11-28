@@ -450,6 +450,32 @@ to make any changes it needs. None of it is done yet.
   fonts' licences, and ship their notices.
 - **Accessibility:** not usually required by law for a small app, but
   government and enterprise buyers may ask for a VPAT/WCAG statement.
+- **Deleted data is kept forever:** deleting a record only sets
+  `deleted_at`; the server keeps the whole row (title, description,
+  comments, file names) and each Mac keeps a tombstone, and nothing ever
+  purges them. That conflicts with privacy law (deleted should mean
+  gone) and grows every table. Plan, one nightly `pg_cron` job:
+  - Strip a deleted row to `id`, `orgId`, `updated_at`, `deleted_at` at
+    once (Undo still works: the Mac re-saves from its own copy), unless
+    a "Recently deleted" view is wanted, which keeps content until the
+    purge.
+  - Hard-delete tombstones older than a window (suggested 30 days).
+    Not straight away: an offline Mac learns of deletes from them, and
+    without one it would upload the task again.
+  - Record how far back the server has purged; a Mac whose last sync is
+    older does a full check instead of an incremental sync, dropping
+    what the server no longer has rather than re-uploading it (the
+    delicate part: unit test it in the sync engine). Each Mac also
+    purges its own synced tombstones past the window.
+- **Orphaned files are never cleaned up:** files in storage that no
+  record refers to (the Developer view lists them) stay, and are paid
+  for. Plan: a scheduled Edge Function (`pg_cron` + `pg_net`, after the
+  tombstone purge) that deletes them through the Storage API (not SQL on
+  `storage.objects`), only once they're older than a grace period
+  (about 7 days: a Mac can upload a file before its record syncs), and
+  counting soft-deleted records as references until they're purged.
+  Take the referenced file names from one SQL function shared with the
+  Developer view, so the two can't drift.
 
 SOC 2 isn't required: it becomes relevant only with a hosted service
 that stores customers' data, or enterprise customers who ask for it.

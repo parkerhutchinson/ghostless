@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import '../widgets/no_ripple.dart';
+
 import 'dart:io';
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -785,45 +788,51 @@ class _CompanyPageState extends State<CompanyPage>
     );
   }
 
-  Widget _rolePicker() => PopupMenuButton<String>(
-    tooltip: 'Invite as',
-    initialValue: _role,
-    position: PopupMenuPosition.under,
-    color: context.colors.surface,
-    onSelected: (r) => setState(() => _role = r),
-    itemBuilder: (_) => [
-      for (final r in const ['member', 'admin'])
-        PopupMenuItem(
-          value: r,
-          height: 34,
-          child: Row(
-            spacing: 10,
-            children: [
-              SizedBox(
-                width: 16,
-                child: r == _role
-                    ? Icon(Symbols.check, size: 16, color: context.colors.text)
-                    : null,
-              ),
-              Text(roleLabel(r), style: const TextStyle(fontSize: 13)),
-            ],
+  Widget _rolePicker() => NoRipple(
+    child: PopupMenuButton<String>(
+      tooltip: 'Invite as',
+      initialValue: _role,
+      position: PopupMenuPosition.under,
+      color: context.colors.surface,
+      onSelected: (r) => setState(() => _role = r),
+      itemBuilder: (_) => [
+        for (final r in const ['member', 'admin'])
+          PopupMenuItem(
+            value: r,
+            height: 34,
+            child: Row(
+              spacing: 10,
+              children: [
+                SizedBox(
+                  width: 16,
+                  child: r == _role
+                      ? Icon(
+                          Symbols.check,
+                          size: 16,
+                          color: context.colors.text,
+                        )
+                      : null,
+                ),
+                Text(roleLabel(r), style: const TextStyle(fontSize: 13)),
+              ],
+            ),
           ),
+      ],
+      child: Container(
+        height: formFieldHeight,
+        padding: const EdgeInsets.only(left: _inset, right: 8),
+        decoration: BoxDecoration(
+          borderRadius: formRadius,
+          border: Border.all(color: context.colors.formBorder),
         ),
-    ],
-    child: Container(
-      height: formFieldHeight,
-      padding: const EdgeInsets.only(left: _inset, right: 8),
-      decoration: BoxDecoration(
-        borderRadius: formRadius,
-        border: Border.all(color: context.colors.formBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: [
-          Text(roleLabel(_role), style: const TextStyle(fontSize: 13)),
-          Icon(Symbols.expand_more, size: 16, color: context.colors.text),
-        ],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Text(roleLabel(_role), style: const TextStyle(fontSize: 13)),
+            Icon(Symbols.expand_more, size: 16, color: context.colors.text),
+          ],
+        ),
       ),
     ),
   );

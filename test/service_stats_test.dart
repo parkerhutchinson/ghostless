@@ -2,6 +2,14 @@ import 'package:codename/developer/service_stats.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test("a file's ID: its name without folders or extension", () {
+    const id = '3f2b8c1e9a4d4e6f8b7a1c2d3e4f5a6b';
+    expect(fileIdInPath('org1/tasks/$id.png'), id);
+    expect(fileIdInPath('profiles/$id.jpg'), id);
+    expect(fileIdInPath('tasks/$id'), id);
+    expect(fileIdInPath(id), id);
+  });
+
   test('a file key drops the org folder in front', () {
     expect(fileKey('tasks/a.png'), 'tasks/a.png');
     expect(fileKey('org1/tasks/a.png'), 'tasks/a.png');

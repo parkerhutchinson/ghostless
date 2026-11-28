@@ -222,7 +222,7 @@ class ProjectSidebar extends StatelessWidget {
         children: [
           // What others did to your tasks, at the top.
           _SidebarItem(
-            leading: const ActivityIcon(size: 16),
+            leading: const ActivityIcon(size: projectIconSize),
             label: 'Activity',
             count: unreadActivity,
             countIsBadge: true,
@@ -234,7 +234,7 @@ class ProjectSidebar extends StatelessWidget {
           if (personal case final p?) ...[
             _SidebarItem(
               key: ValueKey(p.id),
-              leading: Icon(Symbols.person, size: 16),
+              leading: Icon(Symbols.identity_platform, size: projectIconSize),
               label: p.name,
               count: _taskCount(p.id),
               selected: !_viewSelected && selectedId == p.id,
@@ -246,7 +246,7 @@ class ProjectSidebar extends StatelessWidget {
           // The company's people and invites, under the personal project.
           if (onOpenCompany case final open?)
             _SidebarItem(
-              leading: Icon(Symbols.category, size: 16),
+              leading: Icon(Symbols.category, size: projectIconSize),
               label: 'Company',
               count: 0,
               selected: companySelected,
@@ -255,7 +255,7 @@ class ProjectSidebar extends StatelessWidget {
           // Developer-only numbers, under Company (debug builds only).
           if (onOpenDeveloper case final open?)
             _SidebarItem(
-              leading: Icon(Symbols.terminal, size: 16),
+              leading: Icon(Symbols.terminal, size: projectIconSize),
               label: 'Developer',
               count: 0,
               selected: developerSelected,

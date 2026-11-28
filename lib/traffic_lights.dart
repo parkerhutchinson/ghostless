@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
-/// Custom macOS traffic lights: gray at rest, regular colors with symbols
+import 'app_theme.dart';
+
+/// Custom macOS traffic lights: a lighter card shade at rest (following the
+/// background color), regular colors with symbols
 /// while the pointer is over the group (like the native hover behavior).
 ///
 /// The native buttons are hidden in main.dart so these replace them.
@@ -57,9 +60,6 @@ enum _Light {
   final Color border;
 }
 
-// Solid grays, matched to the sidebar they sit on.
-const _grayFill = Color(0xFF888B94);
-const _grayBorder = Color(0xFF70747E);
 const _diameter = 12.0;
 
 class _LightButton extends StatelessWidget {
@@ -83,9 +83,12 @@ class _LightButton extends StatelessWidget {
         height: _diameter,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: active ? kind.fill : _grayFill,
+          // At rest, a lighter card shade with the app's card border.
+          color: active
+              ? kind.fill
+              : Color.lerp(context.colors.card, Colors.white, 0.12),
           border: Border.all(
-            color: active ? kind.border : _grayBorder,
+            color: active ? kind.border : context.colors.cardBorder,
             width: 0.5,
           ),
         ),

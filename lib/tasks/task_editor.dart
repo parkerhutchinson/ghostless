@@ -1,5 +1,7 @@
 import 'package:flutter/scheduler.dart';
 
+import '../widgets/no_ripple.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -1474,6 +1476,7 @@ class _TaskEditorState extends State<TaskEditor> {
         child: InkWell(
           onTap: toggle,
           customBorder: formShape,
+          splashFactory: NoSplash.splashFactory,
           mouseCursor: SystemMouseCursors.click,
           child: Container(
             height: formFieldHeight,
@@ -1518,62 +1521,64 @@ class _TaskEditorState extends State<TaskEditor> {
         style: TextStyle(fontSize: 12, color: colors.mutedText),
       ),
     );
-    return PopupMenuButton<int>(
-      tooltip: current == null
-          ? 'Add reminder'
-          : 'Reminder: ${reminderLabel(current)}',
-      position: PopupMenuPosition.under,
-      constraints: const BoxConstraints(minWidth: 220),
-      color: colors.surface,
-      onSelected: (m) {
-        final picked = m == none ? null : m;
-        setState(() => _reminder = picked);
-        // macOS asks once, the first time one is set.
-        if (picked != null) {
-          RemindersScope.maybeOf(context)?.requestPermission();
-        }
-      },
-      itemBuilder: (_) => [
-        note(hasDue ? 'Remind me' : 'Set a due date to add a reminder'),
-        if (hasDue) ...[
-          for (final m in [null, ...reminderChoices, ?_unusualReminder])
-            PopupMenuItem<int>(
-              value: m ?? none,
-              height: 34,
-              child: Row(
-                spacing: 10,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    child: m == current
-                        ? Icon(Symbols.check, size: 16, color: colors.text)
-                        : null,
-                  ),
-                  Text(
-                    reminderLabel(m),
-                    style: TextStyle(fontSize: 13, color: colors.text),
-                  ),
-                ],
+    return NoRipple(
+      child: PopupMenuButton<int>(
+        tooltip: current == null
+            ? 'Add reminder'
+            : 'Reminder: ${reminderLabel(current)}',
+        position: PopupMenuPosition.under,
+        constraints: const BoxConstraints(minWidth: 220),
+        color: colors.surface,
+        onSelected: (m) {
+          final picked = m == none ? null : m;
+          setState(() => _reminder = picked);
+          // macOS asks once, the first time one is set.
+          if (picked != null) {
+            RemindersScope.maybeOf(context)?.requestPermission();
+          }
+        },
+        itemBuilder: (_) => [
+          note(hasDue ? 'Remind me' : 'Set a due date to add a reminder'),
+          if (hasDue) ...[
+            for (final m in [null, ...reminderChoices, ?_unusualReminder])
+              PopupMenuItem<int>(
+                value: m ?? none,
+                height: 34,
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      child: m == current
+                          ? Icon(Symbols.check, size: 16, color: colors.text)
+                          : null,
+                    ),
+                    Text(
+                      reminderLabel(m),
+                      style: TextStyle(fontSize: 13, color: colors.text),
+                    ),
+                  ],
+                ),
               ),
-            ),
+          ],
         ],
-      ],
-      // A square the height of Mark complete, like the ⋯ button (the
-      // theme's 4px hover square).
-      iconSize: 18,
-      padding: EdgeInsets.zero,
-      // Set: on an accent square (the icon dark on it).
-      style: IconButton.styleFrom(
-        fixedSize: const Size.square(_chipHeight),
-        minimumSize: const Size.square(_chipHeight),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: current == null ? null : accent,
-      ),
-      icon: Icon(
-        Symbols.notifications,
-        color: current == null
-            ? colors.text
-            : Theme.of(context).colorScheme.onPrimary,
+        // A square the height of Mark complete, like the ⋯ button (the
+        // theme's 4px hover square).
+        iconSize: 18,
+        padding: EdgeInsets.zero,
+        // Set: on an accent square (the icon dark on it).
+        style: IconButton.styleFrom(
+          fixedSize: const Size.square(_chipHeight),
+          minimumSize: const Size.square(_chipHeight),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: current == null ? null : accent,
+        ),
+        icon: Icon(
+          Symbols.notifications,
+          color: current == null
+              ? colors.text
+              : Theme.of(context).colorScheme.onPrimary,
+        ),
       ),
     );
   }

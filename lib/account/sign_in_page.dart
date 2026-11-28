@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -33,6 +34,9 @@ class _SignInPageState extends State<SignInPage> {
   final _code = AppTextController();
   final _emailFocus = FocusNode();
   final _codeFocus = FocusNode();
+
+  /// The card, for the scene behind it to blur (frosted glass).
+  final _cardKey = GlobalKey();
 
   /// Where the code was sent; null while asking for the email.
   String? _sentTo;
@@ -152,7 +156,7 @@ class _SignInPageState extends State<SignInPage> {
     // The turning model fills the window, behind the card.
     return Stack(
       children: [
-        const Positioned.fill(child: SignInModel()),
+        Positioned.fill(child: SignInModel(glassKey: _cardKey)),
         Padding(
           // Clear of the title bar strip (it drags the window).
           padding: const EdgeInsets.only(top: titleBarHeight),
@@ -165,9 +169,14 @@ class _SignInPageState extends State<SignInPage> {
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 360),
                     child: Container(
+                      key: _cardKey,
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        // Frosted glass: the scene is blurred behind it
+                        // (SignInModel), under this tint of the background.
+                        color: ui.ImageFilter.isShaderFilterSupported
+                            ? colors.surface.withValues(alpha: 0.55)
+                            : colors.surface,
                         borderRadius: formRadius,
                         border: Border.all(color: colors.cardBorder),
                       ),

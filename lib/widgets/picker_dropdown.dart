@@ -238,6 +238,7 @@ class PickerItem extends StatelessWidget {
     return InkWell(
       borderRadius: formRadius,
       onTap: onTap,
+      splashFactory: NoSplash.splashFactory,
       child: Container(
         decoration: BoxDecoration(
           color: active ? context.colors.hover : null,

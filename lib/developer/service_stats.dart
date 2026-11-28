@@ -73,8 +73,14 @@ String fileKey(String path) {
   return parts.length < 2 ? path : '${parts[parts.length - 2]}/${parts.last}';
 }
 
-/// The [objects] in storage that no record refers to: [referenced] holds
-/// `folder/name` keys (`tasks/a.png`). Biggest first, then by path.
+/// The ID a stored file is named by: its [path]'s file name without the
+/// folders or extension (`org1/tasks/<id>.png` gives `<id>`).
+String fileIdInPath(String path) {
+  final name = path.split('/').last;
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(0, dot) : name;
+}
+
 List<StoredObject> orphanFiles(
   Iterable<StoredObject> objects,
   Set<String> referenced,

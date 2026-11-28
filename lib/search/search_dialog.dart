@@ -1,4 +1,7 @@
 import 'package:flutter/services.dart';
+
+import '../widgets/no_ripple.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -286,48 +289,50 @@ class _SearchDialogState extends State<_SearchDialog> {
     final (label, icon) = _fields[_field]!;
     final style = TextStyle(fontSize: 12.5, color: context.colors.text);
     final scheme = Theme.of(context).colorScheme;
-    return PopupMenuButton<SearchField>(
-      tooltip: 'Search in',
-      initialValue: _field,
-      position: PopupMenuPosition.under,
-      color: context.colors.surface,
-      onSelected: (f) {
-        _field = f;
-        _search();
-        _queryFocus.requestFocus();
-      },
-      // Back to typing either way (opening the menu took the focus).
-      onCanceled: _queryFocus.requestFocus,
-      itemBuilder: (_) => [
-        for (final MapEntry(key: f, value: (text, icon)) in _fields.entries)
-          PopupMenuItem(
-            value: f,
-            height: 34,
-            child: Row(
-              spacing: 8,
-              children: [
-                Icon(icon, size: 16, color: context.colors.text),
-                Text(text, style: style),
-              ],
+    return NoRipple(
+      child: PopupMenuButton<SearchField>(
+        tooltip: 'Search in',
+        initialValue: _field,
+        position: PopupMenuPosition.under,
+        color: context.colors.surface,
+        onSelected: (f) {
+          _field = f;
+          _search();
+          _queryFocus.requestFocus();
+        },
+        // Back to typing either way (opening the menu took the focus).
+        onCanceled: _queryFocus.requestFocus,
+        itemBuilder: (_) => [
+          for (final MapEntry(key: f, value: (text, icon)) in _fields.entries)
+            PopupMenuItem(
+              value: f,
+              height: 34,
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(icon, size: 16, color: context.colors.text),
+                  Text(text, style: style),
+                ],
+              ),
             ),
+        ],
+        // The current choice as an accent button: the accent fill, dark
+        // text (colorScheme.onPrimary).
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: formRadius,
           ),
-      ],
-      // The current choice as an accent button: the accent fill, dark
-      // text (colorScheme.onPrimary).
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
-        decoration: BoxDecoration(
-          color: scheme.primary,
-          borderRadius: formRadius,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            Icon(icon, size: 15, color: scheme.onPrimary),
-            Text(label, style: style.copyWith(color: scheme.onPrimary)),
-            Icon(Symbols.expand_more, size: 16, color: scheme.onPrimary),
-          ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              Icon(icon, size: 15, color: scheme.onPrimary),
+              Text(label, style: style.copyWith(color: scheme.onPrimary)),
+              Icon(Symbols.expand_more, size: 16, color: scheme.onPrimary),
+            ],
+          ),
         ),
       ),
     );

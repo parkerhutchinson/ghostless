@@ -470,6 +470,7 @@ class _TimeFieldState extends State<_TimeField> {
                   }
                   return InkWell(
                     onTap: () => onSelected(option),
+                    splashFactory: NoSplash.splashFactory,
                     child: Container(
                       color: highlighted
                           ? Theme.of(context).colorScheme.primary
@@ -649,6 +650,7 @@ class _Day extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             customBorder: formShape,
+            splashFactory: NoSplash.splashFactory,
             child: Center(
               child: Text(
                 '${day.day}',

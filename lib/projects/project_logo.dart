@@ -188,18 +188,25 @@ Future<Uint8List> _shrink(ui.Image image, int size) async {
   }
 }
 
+/// The side of a project's color mark in the sidebar; the sidebar's other
+/// icons (Activity, the personal project, Company) are this size too.
+const projectIconSize = 18.0;
+
 /// A project's mark: a rounded square in its color, [size] each way, with
 /// its logo on it when it has one.
 class ProjectIcon extends StatelessWidget {
-  ProjectIcon({super.key, required Project project, this.size = 18})
-    : color = project.color,
-      logo = project.logo;
+  ProjectIcon({
+    super.key,
+    required Project project,
+    this.size = projectIconSize,
+  }) : color = project.color,
+       logo = project.logo;
 
   const ProjectIcon.of({
     super.key,
     required this.color,
     this.logo,
-    this.size = 18,
+    this.size = projectIconSize,
   });
 
   final Color color;

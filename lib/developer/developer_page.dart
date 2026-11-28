@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,7 @@ import '../widgets/bottom_fade.dart';
 import '../widgets/fade_in_view.dart';
 import '../widgets/frosted_bar.dart';
 import '../widgets/list_heading.dart';
+import '../widgets/loading_spinner.dart';
 import 'database_stats.dart';
 import 'service_stats.dart';
 
@@ -176,7 +178,10 @@ class _DeveloperPageState extends State<DeveloperPage>
               ),
             ),
             onPressed: _loading ? null : _load,
-            icon: const Icon(Symbols.refresh),
+            // Turning while it measures.
+            icon: _loading
+                ? const LoadingSpinner(size: 14)
+                : const Icon(Symbols.refresh),
           ),
       ],
     );
@@ -203,11 +208,28 @@ class _DeveloperPageState extends State<DeveloperPage>
       ];
     }
     if (stats == null) {
+      if (_error case final error?) return [heading, note(error, error: true)];
+      // Still asking the database: a spinner until everything's in.
       return [
         heading,
-        note(
-          _error ?? 'Measuring ${config?.description ?? 'the database'}…',
-          error: _error != null,
+        DashboardCells(
+          perRow: 1,
+          children: [
+            DashboardTile(
+              child: Row(
+                spacing: 10,
+                children: [
+                  const LoadingSpinner(size: 16),
+                  Flexible(
+                    child: Text(
+                      'Measuring ${config?.description ?? 'the database'}…',
+                      style: muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ];
     }
@@ -411,7 +433,10 @@ class _DeveloperPageState extends State<DeveloperPage>
             ),
           ),
           for (final o in orphans.take(_orphansShown))
-            _row(o.path, [o.bucket, formatBytes(o.bytes)]),
+            _row(o.path, [
+              o.bucket,
+              formatBytes(o.bytes),
+            ], copy: fileIdInPath(o.path)),
           if (orphans.length > _orphansShown)
             Padding(
               padding: const EdgeInsets.all(12),
@@ -515,7 +540,14 @@ class _DeveloperPageState extends State<DeveloperPage>
   /// (the headings too, over their data); the last one in full text, the
   /// others muted. A [header] row is all
   /// muted and smaller: it names the columns.
-  Widget _row(String name, List<String> cells, {bool header = false}) {
+  /// A row: [name], then [cells]. With [copy], a button beside the name
+  /// copies that text (an orphaned file's ID).
+  Widget _row(
+    String name,
+    List<String> cells, {
+    bool header = false,
+    String? copy,
+  }) {
     final colors = context.colors;
     const figures = [FontFeature.tabularFigures()];
     TextStyle style({required bool strong}) => TextStyle(
@@ -529,13 +561,21 @@ class _DeveloperPageState extends State<DeveloperPage>
         spacing: 12,
         children: [
           Expanded(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: header
-                  ? style(strong: false)
-                  : TextStyle(fontSize: 13, color: colors.text),
+            child: Row(
+              spacing: 4,
+              children: [
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: header
+                        ? style(strong: false)
+                        : TextStyle(fontSize: 13, color: colors.text),
+                  ),
+                ),
+                if (copy != null) _CopyButton(text: copy),
+              ],
             ),
           ),
           for (final (i, cell) in cells.indexed)
@@ -555,4 +595,45 @@ class _DeveloperPageState extends State<DeveloperPage>
   }
 
   static const _cellWidth = 96.0;
+}
+
+/// Copies [text] to the clipboard; shows a check for a moment after.
+class _CopyButton extends StatefulWidget {
+  const _CopyButton({required this.text});
+  final String text;
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  bool _copied = false;
+  Timer? _reset;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _reset?.cancel();
+    _reset = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: _copied ? 'Copied' : 'Copy ID',
+    onPressed: _copy,
+    iconSize: 14,
+    constraints: const BoxConstraints.tightFor(width: 22, height: 22),
+    padding: EdgeInsets.zero,
+    color: context.colors.mutedText,
+    icon: Icon(_copied ? Symbols.check : Symbols.content_copy),
+  );
 }
