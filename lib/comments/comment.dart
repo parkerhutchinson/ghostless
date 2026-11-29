@@ -62,7 +62,7 @@ final class Comment {
 /// Comments typed in the app can only have those; this holds for ones that
 /// arrive another way (an assistant, another version of the app).
 String commentMarkdown(String markdown) {
-  final model = RichTextModel.fromMarkdown(markdown);
+  final model = RichTextModel.fromMarkdown(markdown)..clearCode();
   // List items become plain lines (last first, so the earlier starts
   // stay put).
   for (final start in model.lineStarts.reversed) {

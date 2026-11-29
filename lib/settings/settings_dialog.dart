@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../widgets/plain_scroll_view.dart';
 import '../export/export_section.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_settings_section.dart';
@@ -97,23 +98,30 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         width: 540 + 48,
         height: settingsDialogHeight,
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          // No padding on the right: the tab's scroll view reaches the
+          // dialog's edge so its scrollbar sits in the margin, beside
+          // the content rather than over it. Everything else keeps the
+          // margin itself ([_margin]).
+          padding: const EdgeInsets.fromLTRB(24, 24, 0, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
-              Text(
-                'Settings',
-                // Bold, like a project's header.
-                style:
-                    (theme.dialogTheme.titleTextStyle ??
-                            theme.textTheme.headlineSmall)
-                        ?.copyWith(fontWeight: FontWeight.w700),
+              Padding(
+                padding: const EdgeInsets.only(right: _margin),
+                child: Text(
+                  'Settings',
+                  // Bold, like a project's header.
+                  style:
+                      (theme.dialogTheme.titleTextStyle ??
+                              theme.textTheme.headlineSmall)
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
               if (tabs.length > 1)
                 Padding(
                   // Room between the tabs and their content.
-                  padding: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.only(bottom: 20, right: _margin),
                   child: _switcher(tabs),
                 ),
               // The rest of the height; scrolls if a tab needs more.
@@ -144,11 +152,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   ),
                 ),
               ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Done'),
+              Padding(
+                padding: const EdgeInsets.only(right: _margin),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Done'),
+                  ),
                 ),
               ),
             ],
@@ -223,6 +234,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 /// as the fade comes after [child], so scrolled to the end, all of it
 /// shows clear of the fade. Only the content fades: the scrollbar sits
 /// over the fade, unfaded.
+/// The settings dialog's right margin, which its scrollbar sits in.
+const _margin = 24.0;
+
 class _FadingScroll extends StatefulWidget {
   const _FadingScroll({super.key, required this.child});
   final Widget child;
@@ -242,24 +256,29 @@ class _FadingScrollState extends State<_FadingScroll> {
   }
 
   @override
-  Widget build(BuildContext context) => Scrollbar(
-    controller: _scroll,
-    child: ShaderMask(
-      // Opaque, then fading to clear over the last [_fade] pixels.
-      shaderCallback: (rect) => LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [Colors.black, Colors.black, Colors.transparent],
-        stops: [0, 1 - _fade / rect.height.clamp(_fade, double.infinity), 1],
-      ).createShader(rect),
-      blendMode: BlendMode.dstIn,
-      child: ScrollConfiguration(
-        // The scrollbar is the one outside the fade, above.
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: SingleChildScrollView(
-          controller: _scroll,
-          padding: const EdgeInsets.only(bottom: _fade),
-          child: widget.child,
+  Widget build(BuildContext context) => ScrollbarTheme(
+    // Centred in the dialog's right margin, clear of the content.
+    data: ScrollbarTheme.of(context)
+        .copyWith(crossAxisMargin: (_margin - 8) / 2),
+    child: Scrollbar(
+      controller: _scroll,
+      child: ShaderMask(
+        // Opaque, then fading to clear over the last [_fade] pixels.
+        shaderCallback: (rect) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [Colors.black, Colors.black, Colors.transparent],
+          stops: [0, 1 - _fade / rect.height.clamp(_fade, double.infinity), 1],
+        ).createShader(rect),
+        blendMode: BlendMode.dstIn,
+        child: ScrollConfiguration(
+          // The scrollbar is the one outside the fade, above.
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: PlainScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.only(bottom: _fade, right: _margin),
+            child: widget.child,
+          ),
         ),
       ),
     ),

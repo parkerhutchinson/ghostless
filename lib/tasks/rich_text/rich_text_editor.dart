@@ -2,11 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app_theme.dart';
+import 'code_highlight.dart';
 import 'rich_text_model.dart';
 import '../../widgets/selected_text.dart';
 
@@ -104,7 +106,7 @@ class RichTextController extends TextEditingController {
     final old = super.value;
     if (next.text == old.text) {
       if (next.selection != old.selection) _typing = null;
-      super.value = next;
+      super.value = next.copyWith(selection: _pastCodePrefix(next, old));
       return;
     }
     // What changed: the text between the common start and end.
@@ -133,13 +135,25 @@ class RichTextController extends TextEditingController {
             old.selection.start == removedEnd
         ? _model.prefixBefore(removedEnd)
         : null;
+    final backspace =
+        inserted.isEmpty &&
+        removedEnd == start + 1 &&
+        old.selection.isCollapsed &&
+        old.selection.start == removedEnd;
     if (prefix != null) {
       _model
         ..tracked = [removedEnd, removedEnd]
         ..replace(prefix.$1, prefix.$2, '')
         ..renumber();
+    } else if (backspace &&
+        (_model..tracked = [removedEnd, removedEnd]).codeBackspace(
+          removedEnd,
+        )) {
+      // Out of the code block, or joined to the line above.
     } else {
-      _model.replace(start, removedEnd, inserted, style: _typingStyles);
+      // Code is taken as it is: what's typed in it is never bold.
+      final style = _model.isCode(start) ? const <MarkType>{} : _typingStyles;
+      _model.replace(start, removedEnd, inserted, style: style);
       _model.tracked = [next.selection.baseOffset, next.selection.extentOffset];
       if (inserted == '\n') _model.afterNewline(start);
       _model.renumber();
@@ -153,6 +167,20 @@ class RichTextController extends TextEditingController {
           : next.selection,
       composing: changed ? TextRange.empty : next.composing,
     );
+  }
+
+  /// [next]'s selection, but a cursor never left before a code line's
+  /// prefix (in its line number's room): it goes on past it, or, moving
+  /// left from just after it, to the end of the line above.
+  TextSelection _pastCodePrefix(TextEditingValue next, TextEditingValue old) {
+    final s = next.selection;
+    final at = s.baseOffset;
+    if (!s.isValid || !s.isCollapsed || at >= next.text.length) return s;
+    final atLineStart = at == 0 || next.text.codeUnitAt(at - 1) == 0x0A;
+    if (!atLineStart || !next.text.startsWith(codePrefix, at)) return s;
+    final left =
+        old.selection.isCollapsed && old.selection.baseOffset == at + 1;
+    return TextSelection.collapsed(offset: left && at > 0 ? at - 1 : at + 1);
   }
 
   /// Bold or italic is on: over all the selection, or for what's typed
@@ -225,6 +253,82 @@ class RichTextController extends TextEditingController {
     );
   }
 
+  /// The line the cursor (or the selection's start) is on is code.
+  bool get isCode {
+    final s = selection;
+    return s.isValid && _model.isCode(s.start);
+  }
+
+  /// Makes the lines the selection touches a code block, or plain lines if
+  /// they're code already.
+  void toggleCode() {
+    final s = selection;
+    if (!s.isValid) return;
+    _remember();
+    _model
+      ..tracked = [s.baseOffset, s.extentOffset]
+      ..toggleCode(s.start, s.end);
+    final [base, extent] = _model.tracked;
+    super.value = TextEditingValue(
+      text: _model.text,
+      selection: TextSelection(baseOffset: base, extentOffset: extent),
+    );
+    // A new value only if a list prefix came off: redraw for the font.
+    notifyListeners();
+  }
+
+  /// Tab in code: an indent at the cursor, or on every selected line;
+  /// with [outdent] (Shift-Tab), one indent off each line touched.
+  void indentCode({required bool outdent}) {
+    final s = selection;
+    if (!s.isValid) return;
+    _remember();
+    _model
+      ..tracked = [s.baseOffset, s.extentOffset]
+      ..indentCode(s.start, s.end, outdent: outdent);
+    final [base, extent] = _model.tracked;
+    super.value = TextEditingValue(
+      text: _model.text,
+      selection: TextSelection(baseOffset: base, extentOffset: extent),
+    );
+  }
+
+  /// Marks the code block [offset] is in as [language] (an index into
+  /// [codeLanguages]; null for none).
+  void setCodeLanguage(int offset, int? language) {
+    if (_model.codeLanguageAt(offset) == language) return;
+    _remember();
+    _model.setCodeLanguage(offset, language);
+    notifyListeners();
+  }
+
+  /// Each code block: the start offsets of its first and last lines, and
+  /// its language (an index into [codeLanguages], or null).
+  List<CodeBlock> get codeBlocks {
+    final blocks = <CodeBlock>[];
+    final headings = _model.headings;
+    var lineStart = 0;
+    int? first;
+    final text = this.text;
+    for (var i = 0; i < headings.length; i++) {
+      final level = headings[i];
+      if (level < 0) first ??= lineStart;
+      if (first != null &&
+          (i + 1 == headings.length || headings[i + 1] != level)) {
+        blocks.add((
+          first: first,
+          last: lineStart,
+          language: languageOf(level),
+        ));
+        first = null;
+      }
+      final next = text.indexOf('\n', lineStart);
+      if (next == -1) break;
+      lineStart = next + 1;
+    }
+    return blocks;
+  }
+
   /// The heading level of the line the cursor (or the selection's
   /// start) is on: 0 for plain text.
   int get headingLevel {
@@ -251,6 +355,22 @@ class RichTextController extends TextEditingController {
   }
 
   /// The link the cursor or selection is in.
+  /// The link a click just landed on: the cursor (where it put it) on
+  /// one of its characters, not just beside it. Its edges count only on
+  /// its side: the first character's left half, the last one's right.
+  Mark? get clickedLink {
+    final s = selection;
+    if (!s.isValid || !s.isCollapsed) return null;
+    final at = s.baseOffset;
+    final link = _model.linkAt(at);
+    if (link == null) return null;
+    final inside =
+        (link.start < at && at < link.end) ||
+        (at == link.start && s.affinity == TextAffinity.downstream) ||
+        (at == link.end && s.affinity == TextAffinity.upstream);
+    return inside ? link : null;
+  }
+
   Mark? get currentLink {
     final s = selection;
     if (!s.isValid) return null;
@@ -288,6 +408,57 @@ class RichTextController extends TextEditingController {
     );
   }
 
+  /// Highlighted code, by block language and code: the blocks last drawn
+  /// (so a redraw doesn't highlight them again).
+  var _highlighted = <(int, String), List<CodeToken>>{};
+
+  /// The colored stretches of every code block with a language, in
+  /// [text]'s offsets, in order.
+  List<CodeToken> _codeTokens(String text) {
+    final tokens = <CodeToken>[];
+    final kept = <(int, String), List<CodeToken>>{};
+    for (final block in codeBlocks) {
+      final language = block.language;
+      if (language == null) continue;
+      final end = text.indexOf('\n', block.last);
+      final lines = text
+          .substring(block.first, end == -1 ? text.length : end)
+          .split('\n');
+      // The code without its lines' prefixes.
+      final code = lines
+          .map((l) => l.startsWith(codePrefix) ? l.substring(1) : l)
+          .join('\n');
+      final key = (language, code);
+      final found = kept[key] =
+          _highlighted[key] ?? highlightCode(code, language);
+      // Where each line starts, in the text (from the block) and in the
+      // code.
+      final inBlock = <int>[], inCode = <int>[];
+      var b = 0, c = 0;
+      for (final l in lines) {
+        final prefixed = l.startsWith(codePrefix);
+        inBlock.add(b + (prefixed ? 1 : 0));
+        inCode.add(c);
+        b += l.length + 1;
+        c += l.length - (prefixed ? 1 : 0) + 1;
+      }
+      var line = 0;
+      int inText(int at) {
+        while (line + 1 < inCode.length && inCode[line + 1] <= at) {
+          line++;
+        }
+        return block.first + inBlock[line] + at - inCode[line];
+      }
+
+      for (final t in found) {
+        final start = inText(t.start);
+        tokens.add((start: start, end: inText(t.end), kind: t.kind));
+      }
+    }
+    _highlighted = kept;
+    return tokens;
+  }
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -301,9 +472,10 @@ class RichTextController extends TextEditingController {
     final prefixes = <(int, int)>[];
     final lineStarts = <int>[];
     var lineStart = 0;
-    for (final line in text.split('\n')) {
+    for (final (i, line) in text.split('\n').indexed) {
       lineStarts.add(lineStart);
-      if (listPrefixOf(line) case final p?) {
+      final code = i < _model.headings.length && _model.headings[i] < 0;
+      if (listPrefixOf(line) case final p? when !code) {
         prefixes.add((lineStart, lineStart + p.length));
       }
       lineStart += line.length + 1;
@@ -317,13 +489,19 @@ class RichTextController extends TextEditingController {
       return line < _model.headings.length ? _model.headings[line] : 0;
     }
 
-    // The gap between paragraphs: an empty line, drawn half height.
-    final gaps = {
-      for (var i = 0; i < text.length; i++)
-        if (text.codeUnitAt(i) == 0x0A &&
-            (i == 0 || text.codeUnitAt(i - 1) == 0x0A))
-          i,
-    };
+    // The gap between paragraphs: an empty line, drawn half height (not
+    // in code).
+    final gaps = <int>{};
+    for (var i = 0, l = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) != 0x0A) continue;
+      if ((i == 0 || text.codeUnitAt(i - 1) == 0x0A) &&
+          (l >= _model.headings.length || _model.headings[l] >= 0)) {
+        gaps.add(i);
+      }
+      l++;
+    }
+    final tokens = _codeTokens(text);
+    final palette = CodePalette.of(context);
     final cuts = {
       0,
       text.length,
@@ -331,8 +509,23 @@ class RichTextController extends TextEditingController {
       for (final (s, e) in prefixes) ...[s, e],
       for (final g in gaps) ...[g, g + 1],
       ...lineStarts,
+      // A code line's prefix: its line number's room.
+      for (final l in lineStarts)
+        if (text.startsWith(codePrefix, l)) l + codePrefix.length,
+      for (final t in tokens) ...[t.start, t.end],
     }.where((x) => x >= 0 && x <= text.length).toList()..sort();
     final fontSize = style?.fontSize ?? 14;
+    // The token each code piece is in, in order (they're cut at tokens).
+    var token = 0;
+    Color codeColor(int at) {
+      while (token < tokens.length && tokens[token].end <= at) {
+        token++;
+      }
+      return token < tokens.length && tokens[token].start <= at
+          ? palette[tokens[token].kind]
+          : palette.foreground;
+    }
+
     final spans = TextSpan(
       style: style,
       children: [
@@ -346,6 +539,25 @@ class RichTextController extends TextEditingController {
             final link = has(MarkType.link);
             final struck = has(MarkType.strike);
             final level = levelAt(s);
+            if (level < 0) {
+              final gutter =
+                  text.startsWith(codePrefix, s) &&
+                  e == s + codePrefix.length &&
+                  (s == 0 || text.codeUnitAt(s - 1) == 0x0A);
+              return TextSpan(
+                text: text.substring(s, e),
+                style: TextStyle(
+                  fontFamily: codeFontFamily,
+                  fontSize: fontSize * codeScale,
+                  height: codeLineHeight,
+                  color: codeColor(s),
+                  // The prefix stretched to the gutter's width.
+                  letterSpacing: gutter
+                      ? CodeGutter(fontSize).prefixSpacing
+                      : null,
+                ),
+              );
+            }
             return TextSpan(
               text: text.substring(s, e),
               style: TextStyle(
@@ -360,11 +572,9 @@ class RichTextController extends TextEditingController {
                     ? FontWeight.w600
                     : null,
                 fontStyle: has(MarkType.italic) ? FontStyle.italic : null,
-                color: link
-                    ? accent
-                    : isPrefix
-                    ? muted
-                    : null,
+                // A link keeps the text's color; only its underline is
+                // the accent.
+                color: isPrefix ? muted : null,
                 decoration: TextDecoration.combine([
                   if (link) TextDecoration.underline,
                   if (struck) TextDecoration.lineThrough,
@@ -380,6 +590,11 @@ class RichTextController extends TextEditingController {
   }
 }
 
+/// A code block of a [RichTextController]'s text: the start offsets of
+/// its first and last lines, and its language (an index into
+/// [codeLanguages], or null for none).
+typedef CodeBlock = ({int first, int last, int? language});
+
 /// The description as it was, for undo.
 typedef _Snapshot = ({
   String text,
@@ -390,6 +605,36 @@ typedef _Snapshot = ({
 
 /// How much bigger than the text each heading level is (H1 the biggest).
 const headingScale = [1.0, 1.6, 1.35, 1.15];
+
+/// Code: monospaced, a touch smaller than the text (Menlo runs large).
+const codeFontFamily = 'Menlo';
+const codeScale = 0.92;
+const codeLineHeight = 1.4;
+
+/// The room left of a code block's lines, for their numbers, in a field
+/// of text [fontSize]: two digits, then a gap before the code.
+class CodeGutter {
+  const CodeGutter(this.fontSize);
+  final double fontSize;
+
+  double get codeSize => fontSize * codeScale;
+
+  /// A Menlo digit's (and space's) width.
+  double get _digit => codeSize * 0.602;
+
+  /// The space between the box's left edge and the numbers.
+  static const inset = 6.0;
+
+  /// Where the numbers end (right aligned).
+  double get numbersEnd => inset + _digit * 2;
+
+  /// Where the code starts.
+  double get codeStart => numbersEnd + 12;
+
+  /// The letter spacing that makes the one-character prefix reach
+  /// [codeStart].
+  double get prefixSpacing => codeStart - _digit;
+}
 
 /// A description field with a small toolbar: text size (paragraph or a
 /// heading), bold, italic, strikethrough, link, bulleted and numbered
@@ -406,7 +651,20 @@ enum RichTextTool {
   link,
   bulletList,
   numberedList,
+  codeBlock,
 }
+
+/// What an editor offers unless told otherwise: everything but code
+/// blocks, which only the task form's description has.
+const defaultRichTextTools = {
+  RichTextTool.heading,
+  RichTextTool.bold,
+  RichTextTool.italic,
+  RichTextTool.strike,
+  RichTextTool.link,
+  RichTextTool.bulletList,
+  RichTextTool.numberedList,
+};
 
 class RichTextEditor extends StatefulWidget {
   const RichTextEditor({
@@ -415,7 +673,7 @@ class RichTextEditor extends StatefulWidget {
     this.fontSize = 12,
     this.minLines = 6,
     this.hintText,
-    this.tools = const {...RichTextTool.values},
+    this.tools = defaultRichTextTools,
     this.onSubmit,
     this.focusNode,
     this.bordered = true,
@@ -448,8 +706,9 @@ class RichTextEditor extends StatefulWidget {
   final int minLines;
   final String? hintText;
 
-  /// Which formatting it offers (all by default). A comment offers bold
-  /// and links only.
+  /// Which formatting it offers ([defaultRichTextTools] by default). A
+  /// comment offers bold and links only; the task form's description
+  /// everything, code blocks too.
   final Set<RichTextTool> tools;
 
   /// ⌘Return, e.g. to post a comment; null for none.
@@ -558,6 +817,9 @@ class _RichTextEditorState extends State<RichTextEditor> {
               _c.toggle(MarkType.strike),
         if (_has(RichTextTool.link))
           const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _editLink,
+        if (_has(RichTextTool.codeBlock))
+          const SingleActivator(LogicalKeyboardKey.keyC, meta: true, alt: true):
+              _c.toggleCode,
         if (widget.onSubmit case final submit?) ...{
           const SingleActivator(LogicalKeyboardKey.enter, meta: true): submit,
           const SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true):
@@ -612,31 +874,44 @@ class _RichTextEditorState extends State<RichTextEditor> {
                 tween: Tween(end: tools ? 1 : 0),
                 duration: _fade,
                 curve: Curves.easeInOut,
-                builder: (context, shown, _) => TextField(
+                builder: (context, shown, _) => CodeBlockBackdrop(
                   controller: _c,
-                  focusNode: _focus,
-                  // A click anywhere else leaves it (blurs). The default
-                  // doesn't inside a scrolling form like the task form's, so
-                  // its toolbar and outline would stay.
-                  onTapOutside: (_) => _focus.unfocus(),
-                  // Never scrolls (or bounces) on its own: a swipe over it
-                  // scrolls the form instead.
-                  scrollPhysics: const NeverScrollableScrollPhysics(),
-                  style: TextStyle(fontSize: widget.fontSize),
-                  // Grows with its text rather than scrolling inside.
-                  minLines: widget.minLines,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  decoration: InputDecoration(
-                    hintText: widget.hintText,
-                    hintStyle: TextStyle(
-                      fontSize: widget.fontSize,
-                      color: context.colors.placeholder,
+                  onMenu: _hold,
+                  onPicked: _focus.requestFocus,
+                  child: TextField(
+                    controller: _c,
+                    focusNode: _focus,
+                    // A click anywhere else leaves it (blurs). The default
+                    // doesn't inside a scrolling form like the task form's, so
+                    // its toolbar and outline would stay.
+                    onTapOutside: (_) => _focus.unfocus(),
+                    // A click (or ⌘-click) on a link opens it; selecting
+                    // its text (dragging) edits it.
+                    onTap: () {
+                      if (_c.clickedLink?.url case final url?
+                          when url.isNotEmpty) {
+                        openLink(url);
+                      }
+                    },
+                    // Never scrolls (or bounces) on its own: a swipe over it
+                    // scrolls the form instead.
+                    scrollPhysics: const NeverScrollableScrollPhysics(),
+                    style: TextStyle(fontSize: widget.fontSize),
+                    // Grows with its text rather than scrolling inside.
+                    minLines: widget.minLines,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    decoration: InputDecoration(
+                      hintText: widget.hintText,
+                      hintStyle: TextStyle(
+                        fontSize: widget.fontSize,
+                        color: context.colors.placeholder,
+                      ),
+                      enabledBorder: enabledBorder,
+                      focusedBorder: widget.bordered ? null : InputBorder.none,
+                      border: enabledBorder,
+                      contentPadding: _contentPadding(shown),
                     ),
-                    enabledBorder: enabledBorder,
-                    focusedBorder: widget.bordered ? null : InputBorder.none,
-                    border: enabledBorder,
-                    contentPadding: _contentPadding(shown),
                   ),
                 ),
               ),
@@ -660,11 +935,25 @@ class _RichTextEditorState extends State<RichTextEditor> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    final keys = HardwareKeyboard.instance;
+    // In code, Tab indents (Shift-Tab outdents) rather than moving on to
+    // the next field.
+    if (key == LogicalKeyboardKey.tab) {
+      if (!_has(RichTextTool.codeBlock) ||
+          !_c.isCode ||
+          _c.value.composing.isValid ||
+          keys.isMetaPressed ||
+          keys.isControlPressed ||
+          keys.isAltPressed) {
+        return KeyEventResult.ignored;
+      }
+      _c.indentCode(outdent: keys.isShiftPressed);
+      return KeyEventResult.handled;
+    }
     if (key != LogicalKeyboardKey.enter &&
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
-    final keys = HardwareKeyboard.instance;
     if (_c.value.composing.isValid ||
         keys.isMetaPressed ||
         keys.isControlPressed ||
@@ -737,6 +1026,15 @@ class _RichTextEditorState extends State<RichTextEditor> {
             onPressed: () => _c.toggleList(ListKind.numbered),
           ),
       ],
+      [
+        if (_has(RichTextTool.codeBlock))
+          _ToolButton(
+            icon: Symbols.code_blocks,
+            tooltip: 'Code block (⌘⌥C)',
+            active: _c.isCode,
+            onPressed: _c.toggleCode,
+          ),
+      ],
     ].where((g) => g.isNotEmpty).toList();
     return Row(
       spacing: 2,
@@ -802,20 +1100,22 @@ class _RichTextViewState extends State<RichTextView> {
   /// A click: the cursor has moved to where it landed. On a link (and not
   /// selecting), open it.
   void _tapped() {
-    if (!_c.selection.isCollapsed) return;
-    if (_c.currentLink?.url case final url? when url.isNotEmpty) openLink(url);
+    if (_c.clickedLink?.url case final url? when url.isNotEmpty) openLink(url);
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
+  Widget build(BuildContext context) => CodeBlockBackdrop(
     controller: _c,
-    readOnly: true,
-    maxLines: null,
-    // Never scrolls (or bounces) on its own: a swipe scrolls the page.
-    scrollPhysics: const NeverScrollableScrollPhysics(),
-    style: TextStyle(fontSize: widget.fontSize, color: context.colors.text),
-    decoration: const InputDecoration.collapsed(hintText: null),
-    onTap: _tapped,
+    child: TextField(
+      controller: _c,
+      readOnly: true,
+      maxLines: null,
+      // Never scrolls (or bounces) on its own: a swipe scrolls the page.
+      scrollPhysics: const NeverScrollableScrollPhysics(),
+      style: TextStyle(fontSize: widget.fontSize, color: context.colors.text),
+      decoration: const InputDecoration.collapsed(hintText: null),
+      onTap: _tapped,
+    ),
   );
 }
 
@@ -1143,5 +1443,463 @@ class _RenderTopInset extends RenderShiftedBox {
     size = constraints.constrain(
       Size(child.size.width, math.max(0, child.size.height + _top)),
     );
+  }
+}
+
+/// Draws a box behind each code block of [controller]'s text, in the text
+/// field under it ([child]): the field's full width (a little past it on
+/// each side), from the block's first line to its last. In its top right
+/// corner, the block's language: a menu to pick it from, or with
+/// [onPicked] null (read only) just its name.
+class CodeBlockBackdrop extends StatefulWidget {
+  const CodeBlockBackdrop({
+    super.key,
+    required this.controller,
+    required this.child,
+    this.onPicked,
+    this.onMenu,
+  });
+  final RichTextController controller;
+  final Widget child;
+
+  /// After a language is picked (to focus the text again); null when read
+  /// only.
+  final VoidCallback? onPicked;
+
+  /// The language menu opening (true) and closing (false).
+  final ValueChanged<bool>? onMenu;
+
+  @override
+  State<CodeBlockBackdrop> createState() => _CodeBlockBackdropState();
+}
+
+class _CodeBlockBackdropState extends State<CodeBlockBackdrop> {
+  /// Each block and its box, as last painted.
+  final _boxes = ValueNotifier<List<(CodeBlock, Rect)>>(const []);
+
+  @override
+  void dispose() {
+    _boxes.dispose();
+    super.dispose();
+  }
+
+  void _laidOut(List<(CodeBlock, Rect)> boxes) {
+    if (mounted) _boxes.value = boxes;
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _boxes,
+    child: _CodeBoxes(
+      controller: widget.controller,
+      onLaidOut: _laidOut,
+      child: widget.child,
+    ),
+    builder: (context, boxes, field) => Stack(
+      clipBehavior: Clip.none,
+      children: [
+        field!,
+        for (final (block, box) in boxes)
+          if (widget.onPicked != null || block.language != null)
+            Positioned(
+              top: box.top + 3,
+              left: box.left,
+              width: box.width,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 3),
+                  child: _LanguageMenu(
+                    language: block.language,
+                    onOpen: () => widget.onMenu?.call(true),
+                    onClose: () => widget.onMenu?.call(false),
+                    onPicked: widget.onPicked == null
+                        ? null
+                        : (language) {
+                            widget.controller.setCodeLanguage(
+                              block.first,
+                              language,
+                            );
+                            widget.onPicked!();
+                          },
+                  ),
+                ),
+              ),
+            ),
+      ],
+    ),
+  );
+}
+
+/// A code block's language, top right in its box: Plain text or one of
+/// [codeLanguages], picked from a menu (just the name when read only).
+class _LanguageMenu extends StatelessWidget {
+  const _LanguageMenu({
+    required this.language,
+    required this.onPicked,
+    required this.onOpen,
+    required this.onClose,
+  });
+  final int? language;
+  final ValueChanged<int?>? onPicked;
+  final VoidCallback onOpen, onClose;
+
+  static String nameOf(int? language) =>
+      language == null ? 'Plain text' : codeLanguages[language].name;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    const label = TextStyle(fontSize: 11, fontWeight: FontWeight.w400);
+    final pick = onPicked;
+    if (pick == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Text(
+          nameOf(language),
+          style: label.copyWith(color: colors.mutedText),
+        ),
+      );
+    }
+    return TextFieldTapRegion(
+      child: MenuAnchor(
+        onOpen: onOpen,
+        onClose: onClose,
+        menuChildren: [
+          for (final l in <int?>[
+            null,
+            ...codeLanguages.indexed.map((e) => e.$1),
+          ])
+            // Part of the field too: picking doesn't unfocus it.
+            TextFieldTapRegion(
+              child: MenuItemButton(
+                onPressed: () => pick(l),
+                // Compact: ten languages and Plain text in a short list.
+                style: MenuItemButton.styleFrom(
+                  minimumSize: const Size(0, 26),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                trailingIcon: l == language
+                    ? Icon(Symbols.check, size: 14, color: colors.text)
+                    : const SizedBox(width: 14),
+                child: Text(
+                  nameOf(l),
+                  style: TextStyle(fontSize: 12, color: colors.text),
+                ),
+              ),
+            ),
+        ],
+        builder: (context, menu, _) => SizedBox(
+          height: 22,
+          child: TextButton(
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            style: TextButton.styleFrom(
+              foregroundColor: colors.mutedText,
+              shape: formShape,
+              padding: const EdgeInsets.only(left: 6, right: 2),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              splashFactory: NoSplash.splashFactory,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 1,
+              children: [
+                Text(nameOf(language), style: label),
+                const Icon(Symbols.expand_more, size: 14),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Paints the code blocks' boxes behind the text field under it, worked
+/// out as it paints from where the field laid the lines out, and reports
+/// them ([onLaidOut]) when they move.
+class _CodeBoxes extends SingleChildRenderObjectWidget {
+  const _CodeBoxes({
+    required this.controller,
+    required this.onLaidOut,
+    required super.child,
+  });
+  final RichTextController controller;
+  final ValueChanged<List<(CodeBlock, Rect)>> onLaidOut;
+
+  @override
+  _RenderCodeBoxes createRenderObject(BuildContext context) => _RenderCodeBoxes(
+    controller,
+    _boxColor(context),
+    _numberColor(context),
+    onLaidOut,
+  )..lineColor = _lineColor(context);
+
+  /// The card shade; a darker one on a light background, so the block
+  /// stands off the text around it.
+  static Color _boxColor(BuildContext context) {
+    final colors = context.colors;
+    return colors.isLight ? colors.column : colors.card;
+  }
+
+  /// The line between the numbers and the code: the card border, or on a
+  /// light background (where the box is darker) the box's shade a quarter
+  /// of the way to the text's, so it still shows.
+  static Color _lineColor(BuildContext context) {
+    final colors = context.colors;
+    return colors.isLight
+        ? Color.lerp(colors.column, colors.text, 0.25)!
+        : colors.cardBorder;
+  }
+
+  static Color _numberColor(BuildContext context) => context.colors.mutedText;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCodeBoxes renderObject,
+  ) => renderObject
+    ..controller = controller
+    ..color = _boxColor(context)
+    ..numberColor = _numberColor(context)
+    ..lineColor = _lineColor(context)
+    ..onLaidOut = onLaidOut
+    // Rebuilt as the field's padding animates: the text moves.
+    ..markNeedsPaint();
+}
+
+class _RenderCodeBoxes extends RenderProxyBox {
+  _RenderCodeBoxes(
+    this._controller,
+    this._color,
+    this._numberColor,
+    this.onLaidOut,
+  ) {
+    _controller.addListener(markNeedsPaint);
+  }
+
+  ValueChanged<List<(CodeBlock, Rect)>> onLaidOut;
+
+  RichTextController _controller;
+  set controller(RichTextController c) {
+    if (identical(c, _controller)) return;
+    _controller.removeListener(markNeedsPaint);
+    _controller = c..addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  Color _color;
+  set color(Color c) {
+    if (c == _color) return;
+    _color = c;
+    markNeedsPaint();
+  }
+
+  /// The line between the numbers and the code.
+  Color _lineColor = Colors.transparent;
+  set lineColor(Color c) {
+    if (c == _lineColor) return;
+    _lineColor = c;
+    markNeedsPaint();
+  }
+
+  Color _numberColor;
+  set numberColor(Color c) {
+    if (c == _numberColor) return;
+    _numberColor = c;
+    _clearNumbers();
+    markNeedsPaint();
+  }
+
+  /// Laid out line numbers, by number (for [_numbersSize]).
+  final _numbers = <int, TextPainter>{};
+  double? _numbersSize;
+
+  void _clearNumbers() {
+    for (final p in _numbers.values) {
+      p.dispose();
+    }
+    _numbers.clear();
+  }
+
+  TextPainter _number(int n, double size) {
+    if (size != _numbersSize) {
+      _clearNumbers();
+      _numbersSize = size;
+    }
+    return _numbers[n] ??= TextPainter(
+      text: TextSpan(
+        text: '$n',
+        style: TextStyle(
+          fontFamily: codeFontFamily,
+          fontSize: size,
+          color: _numberColor,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
+  /// How far the box reaches above the first line and below the last
+  /// (its sides line up with the text).
+  static const _above = 6.0;
+
+  RenderEditable? _editable;
+
+  /// What was last reported.
+  List<(CodeBlock, Rect)> _reported = const [];
+
+  RenderEditable? _findEditable() {
+    if (_editable case final e? when e.attached) return e;
+    RenderEditable? found;
+    void visit(RenderObject o) {
+      if (found != null) return;
+      if (o is RenderEditable) {
+        found = o;
+      } else {
+        o.visitChildren(visit);
+      }
+    }
+
+    if (child case final c?) visit(c);
+    return _editable = found;
+  }
+
+  @override
+  void detach() {
+    _editable = null;
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(markNeedsPaint);
+    _clearNumbers();
+    super.dispose();
+  }
+
+  List<(CodeBlock, Rect)> _boxes() {
+    final blocks = _controller.codeBlocks;
+    final editable = blocks.isEmpty ? null : _findEditable();
+    if (editable == null || !editable.hasSize) return const [];
+    final length = _controller.text.length;
+    final toHere = editable.getTransformTo(this);
+    double middle(int at) => editable
+        .getLocalRectForCaret(TextPosition(offset: math.min(at, length)))
+        .center
+        .dy;
+    // The code's own line height, around the middle of the first and last
+    // lines.
+    final half =
+        (editable.text?.style?.fontSize ?? 12) *
+            codeScale *
+            codeLineHeight /
+            2 +
+        _above;
+    return [
+      for (final block in blocks)
+        (
+          block,
+          MatrixUtils.transformRect(
+            toHere,
+            Rect.fromLTRB(
+              0,
+              middle(block.first) - half,
+              editable.size.width,
+              middle(block.last) + half,
+            ),
+          ),
+        ),
+    ];
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final boxes = _boxes();
+    final paint = Paint()..color = _color;
+    for (final (_, box) in boxes) {
+      // Square, and as wide as the text: it lines up with it.
+      context.canvas.drawRect(box.shift(offset), paint);
+    }
+    if (boxes.isNotEmpty) {
+      _paintGutterLines(context.canvas, offset, boxes);
+      _paintNumbers(context.canvas, offset);
+    }
+    if (!_same(boxes, _reported)) {
+      _reported = boxes;
+      // Not while painting: the buttons over the boxes move next frame.
+      SchedulerBinding.instance.addPostFrameCallback((_) => onLaidOut(boxes));
+      SchedulerBinding.instance.ensureVisualUpdate();
+    }
+    super.paint(context, offset);
+  }
+
+  /// A line down each block, the box's full height, between its numbers
+  /// and its code (halfway across the gap).
+  void _paintGutterLines(
+    Canvas canvas,
+    Offset offset,
+    List<(CodeBlock, Rect)> boxes,
+  ) {
+    final editable = _findEditable();
+    if (editable == null) return;
+    final gutter = CodeGutter(editable.text?.style?.fontSize ?? 12);
+    final x = MatrixUtils.transformPoint(
+      editable.getTransformTo(this),
+      Offset((gutter.numbersEnd + gutter.codeStart) / 2, 0),
+    ).dx;
+    final line = Paint()
+      ..color = _lineColor
+      ..strokeWidth = 1;
+    for (final (_, box) in boxes) {
+      // On the pixel grid, so it's crisp.
+      final at = x.roundToDouble() + 0.5;
+      canvas.drawLine(
+        Offset(at, box.top) + offset,
+        Offset(at, box.bottom) + offset,
+        line,
+      );
+    }
+  }
+
+  /// Each code line's number, 1 up in each block, right aligned in its
+  /// gutter.
+  void _paintNumbers(Canvas canvas, Offset offset) {
+    final editable = _findEditable();
+    if (editable == null) return;
+    final text = _controller.text;
+    final gutter = CodeGutter(editable.text?.style?.fontSize ?? 12);
+    final toHere = editable.getTransformTo(this);
+    for (final block in _controller.codeBlocks) {
+      var n = 0;
+      for (var line = block.first; ;) {
+        n++;
+        final number = _number(n, gutter.codeSize);
+        final at = math.min(line + codePrefix.length, text.length);
+        final middle = editable
+            .getLocalRectForCaret(TextPosition(offset: at))
+            .center
+            .dy;
+        final where = MatrixUtils.transformPoint(
+          toHere,
+          Offset(gutter.numbersEnd - number.width, middle - number.height / 2),
+        );
+        number.paint(canvas, where + offset);
+        if (line >= block.last) break;
+        line = text.indexOf('\n', line) + 1;
+        if (line == 0) break;
+      }
+    }
+  }
+
+  static bool _same(List<(CodeBlock, Rect)> a, List<(CodeBlock, Rect)> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].$1 != b[i].$1 || a[i].$2 != b[i].$2) return false;
+    }
+    return true;
   }
 }

@@ -1,17 +1,22 @@
 /// The task description's formatting: bold, italic, strikethrough, links,
-/// bulleted and numbered lists, headings (three sizes) and paragraphs (a
-/// blank line between). Nothing else (no images, quotes…).
+/// bulleted and numbered lists, headings (three sizes), code blocks and
+/// paragraphs (a blank line between). Nothing else (no images, quotes…).
 ///
 /// The text is plain, with list items marked by a prefix at the start of
 /// their line ("• " or "1. "), so lists edit like the text they look like.
 /// Bold, italic and links are [Mark]s: ranges over the text. Headings are
-/// a level per line ([RichTextModel.headings]).
+/// a level per line ([RichTextModel.headings]); a code block's lines have
+/// a level below 0 there instead, which also says the block's language
+/// ([codeLevel]; their text is taken as it is: no bold, links or lists in
+/// code). A block is a run of lines with the same level.
 ///
 /// Saved as a small Markdown subset (see [RichTextModel.toMarkdown]):
 /// `**bold**`, `*italic*`, `~~struck~~`, `[text](url)`, `- item`,
-/// `1. item`, `# heading` (to `###`), and a blank line between
-/// paragraphs. A plain description from before is read as is.
+/// `1. item`, `# heading` (to `###`), a code block fenced by "```"
+/// lines, and a blank line between paragraphs. A plain description from before is read as is.
 library;
+
+import 'dart:math' as math;
 
 enum MarkType { bold, italic, strike, link }
 
@@ -51,6 +56,62 @@ final _numberedPrefix = RegExp(r'^(\d+)\. ');
 const maxHeading = 3;
 final _headingPrefix = RegExp(r'^(#{1,3}) ');
 
+/// What each code line starts with in the text (a no-break space, never
+/// saved): the room its line number is drawn in, so the code sits
+/// indented past it. Kept there by [RichTextModel.renumber].
+const codePrefix = '\u00A0';
+
+/// A line's level ([RichTextModel.headings]) in a code block of no
+/// particular language.
+const codeLine = -1;
+
+/// The languages a code block can be marked as: what's written after its
+/// opening fence, and the name shown. Index + 1 is its [codeLevel].
+const codeLanguages = [
+  (id: 'dart', name: 'Dart'),
+  (id: 'typescript', name: 'TypeScript'),
+  (id: 'python', name: 'Python'),
+  (id: 'java', name: 'Java'),
+  (id: 'csharp', name: 'C#'),
+  (id: 'cpp', name: 'C++'),
+  (id: 'go', name: 'Go'),
+  (id: 'rust', name: 'Rust'),
+  (id: 'php', name: 'PHP'),
+  (id: 'swift', name: 'Swift'),
+];
+
+/// Other names a fence may use for them.
+const _languageAliases = {
+  'ts': 'typescript',
+  'tsx': 'typescript',
+  'py': 'python',
+  'cs': 'csharp',
+  'c#': 'csharp',
+  'c++': 'cpp',
+  'golang': 'go',
+  'rs': 'rust',
+};
+
+/// The level of a code line in [language] (an index into [codeLanguages];
+/// null for none).
+int codeLevel(int? language) => language == null ? codeLine : -language - 2;
+
+/// The language a code line's [level] is in (an index into
+/// [codeLanguages]), or null for none.
+int? languageOf(int level) => level < codeLine ? -level - 2 : null;
+
+/// The language a fence names, as a [codeLevel]; plain code for one it
+/// doesn't know.
+int _levelForFence(String info) {
+  final id = info.trim().split(RegExp(r'\s')).first.toLowerCase();
+  final known = _languageAliases[id] ?? id;
+  final i = codeLanguages.indexWhere((l) => l.id == known);
+  return codeLevel(i == -1 ? null : i);
+}
+
+/// A code fence: three or more backticks, then perhaps a language name.
+final _fence = RegExp(r'^(`{3,})([^`]*)$');
+
 /// The list prefix a line starts with, if it's a list item.
 ({ListKind kind, int length})? listPrefixOf(String line) {
   if (line.startsWith(bulletPrefix)) {
@@ -81,8 +142,9 @@ class RichTextModel {
   String text;
   List<Mark> marks;
 
-  /// Each line's heading level: 1 to [maxHeading], or 0 for plain text.
-  /// One per line, kept in step as lines come and go.
+  /// Each line's heading level: 1 to [maxHeading], 0 for plain text, or
+  /// [codeLine] in a code block. One per line, kept in step as lines come
+  /// and go.
   List<int> headings;
 
   /// Offsets moved along by every edit, like a cursor would be.
@@ -137,7 +199,8 @@ class RichTextModel {
   /// Before `[start, end)` is replaced with [inserted]: [headings] for
   /// the lines after. Lines joined keep the first one's level (or, when
   /// whole lines are taken out, the next one's); lines split off are
-  /// plain, the line's level staying with its text.
+  /// plain, the line's level staying with its text, except in a code
+  /// block, whose new lines are code too.
   void _shiftHeadings(int start, int end, String inserted) {
     int breaks(String s) => '\n'.allMatches(s).length;
     final line = breaks(text.substring(0, start));
@@ -148,13 +211,14 @@ class RichTextModel {
     final wholeLines =
         atLineStart && removed > 0 && (end == 0 || text[end - 1] == '\n');
     final level = headings[wholeLines ? line + removed : line];
+    final split = level < 0 ? level : 0;
     // Split at the start of the line: the text (and its level) moves down.
     final textLast = atLineStart && end == start;
     headings = [
       ...headings.sublist(0, line),
-      if (textLast) ...List.filled(added, 0),
+      if (textLast) ...List.filled(added, split),
       level,
-      if (!textLast) ...List.filled(added, 0),
+      if (!textLast) ...List.filled(added, split),
       ...headings.sublist(line + removed + 1),
     ];
   }
@@ -243,8 +307,120 @@ class RichTextModel {
   int _lineIndex(int offset) =>
       '\n'.allMatches(text.substring(0, _lineStart(offset))).length;
 
-  /// The heading level of the line [offset] is in (0: plain text).
-  int headingAt(int offset) => headings[_lineIndex(offset)];
+  /// The heading level of the line [offset] is in (0: plain text or
+  /// code).
+  int headingAt(int offset) => math.max(0, headings[_lineIndex(offset)]);
+
+  /// The line [offset] is in is in a code block.
+  bool isCode(int offset) => headings[_lineIndex(offset)] < 0;
+
+  bool _isCodeLine(int start) => isCode(start);
+
+  /// The language of the code block [offset] is in (an index into
+  /// [codeLanguages]), or null for none or not code.
+  int? codeLanguageAt(int offset) => languageOf(headings[_lineIndex(offset)]);
+
+  /// The line indexes of the code block line [i] is in.
+  (int, int) _block(int i) {
+    final level = headings[i];
+    var first = i, last = i;
+    while (first > 0 && headings[first - 1] == level) {
+      first--;
+    }
+    while (last + 1 < headings.length && headings[last + 1] == level) {
+      last++;
+    }
+    return (first, last);
+  }
+
+  /// Marks the code block [offset] is in as [language] (an index into
+  /// [codeLanguages]; null for none). Nothing if it isn't code.
+  void setCodeLanguage(int offset, int? language) {
+    final i = _lineIndex(offset);
+    if (headings[i] >= 0) return;
+    final (first, last) = _block(i);
+    for (var l = first; l <= last; l++) {
+      headings[l] = codeLevel(language);
+    }
+  }
+
+  /// Makes the lines `[start, end)` touches a code block, or plain lines
+  /// if they're all code already. Code is taken as it is: list prefixes,
+  /// bold, italic and links come off.
+  void toggleCode(int start, int end) {
+    final lines = _linesIn(start, end);
+    final all = lines.every(_isCodeLine);
+    final first = _lineIndex(start);
+    for (var i = first; i < first + lines.length; i++) {
+      headings[i] = all ? 0 : codeLine;
+    }
+    if (!all) {
+      // From the last line up, so earlier offsets stay valid.
+      for (final s in lines.reversed) {
+        if (listPrefixOf(_lineAt(s)) case final p?) {
+          replace(s, s + p.length, '');
+        }
+      }
+      final from = lines.first, to = _lineEnd(lines.last);
+      for (final type in MarkType.values) {
+        marks = _without(marks, type, from, to);
+      }
+    }
+    // Puts on (or takes off) the code prefixes.
+    renumber();
+  }
+
+  /// One indent in code: two spaces.
+  static const indent = '  ';
+
+  /// Tab in code over `[start, end)`: with nothing selected, an indent at
+  /// the cursor; otherwise one at the start of each code line touched.
+  /// With [outdent] (Shift-Tab), up to one indent off each line's start.
+  void indentCode(int start, int end, {required bool outdent}) {
+    if (!_isCodeLine(_lineStart(start))) return;
+    if (start == end && !outdent) {
+      replace(start, start, indent, style: const {});
+      return;
+    }
+    // From the last line up, so earlier offsets stay valid.
+    for (final ls in _linesIn(start, end).reversed) {
+      if (!_isCodeLine(ls)) continue;
+      final from = ls + codePrefix.length;
+      if (outdent) {
+        var n = 0;
+        while (n < indent.length &&
+            from + n < text.length &&
+            text.codeUnitAt(from + n) == 0x20) {
+          n++;
+        }
+        if (n > 0) replace(from, from + n, '');
+      } else {
+        replace(from, from, indent, style: const {});
+      }
+    }
+  }
+
+  /// Every code block made plain text (a comment has none).
+  void clearCode() {
+    headings = [for (final h in headings) h < 0 ? 0 : h];
+    renumber();
+  }
+
+  /// Backspace at [offset], just after a code line's prefix: at the start
+  /// of a block the line becomes plain text; further down it joins the
+  /// line above. False (an ordinary Backspace) anywhere else.
+  bool codeBackspace(int offset) {
+    final ls = _lineStart(offset);
+    if (!_isCodeLine(ls) || offset != ls + codePrefix.length) return false;
+    final i = _lineIndex(ls);
+    if (_block(i).$1 == i) {
+      headings[i] = 0;
+    } else {
+      replace(ls - 1, ls + codePrefix.length, '');
+    }
+    renumber();
+    return true;
+  }
 
   /// Makes the lines `[start, end)` touches headings of [level] (0: plain
   /// text). A heading isn't a list item too: their prefixes come off.
@@ -255,7 +431,11 @@ class RichTextModel {
     for (var i = first; i < first + lines.length; i++) {
       headings[i] = level;
     }
-    if (level == 0) return;
+    if (level == 0) {
+      // Code made plain loses its prefixes.
+      renumber();
+      return;
+    }
     // From the last line up, so earlier offsets stay valid.
     for (final s in lines.reversed) {
       if (listPrefixOf(_lineAt(s)) case final p?) {
@@ -295,6 +475,19 @@ class RichTextModel {
     replace(start, end, '');
     final ls = _lineStart(start), le = _lineEnd(start);
     final line = text.substring(ls, le);
+    if (_isCodeLine(ls)) {
+      // In code, the next line of code; on an empty last line, out of the
+      // block (the line becomes the gap after it).
+      final i = _lineIndex(ls);
+      final last = _block(i).$2 == i;
+      if (line == codePrefix && last) {
+        headings[i] = 0;
+      } else {
+        replace(start, start, '\n', style: const {});
+      }
+      renumber();
+      return;
+    }
     final prefix = listPrefixOf(line);
     if (prefix != null) {
       if (line.length == prefix.length) {
@@ -328,6 +521,7 @@ class RichTextModel {
   /// the new line is the next item, or, on an empty item, the list ends.
   void afterNewline(int offset) {
     final lineStart = _lineStart(offset);
+    if (_isCodeLine(lineStart)) return;
     final line = text.substring(lineStart, offset);
     final prefix = listPrefixOf(line);
     if (prefix == null) return;
@@ -351,20 +545,23 @@ class RichTextModel {
   /// Backspace.
   (int, int)? prefixBefore(int offset) {
     final lineStart = _lineStart(offset);
+    if (_isCodeLine(lineStart)) return null;
     final prefix = listPrefixOf(_lineAt(lineStart));
     if (prefix == null || offset != lineStart + prefix.length) return null;
     return (lineStart, offset);
   }
 
   /// Numbers each run of numbered items 1, 2, 3… A run goes on through
-  /// an item's second lines (Shift-Return); a blank line or a bulleted
-  /// item ends it.
+  /// an item's second lines (Shift-Return); a blank line, a bulleted
+  /// item or code ends it.
   void renumber() {
     final fixes = <(int, int, String)>[];
     var n = 0;
-    for (final s in lineStarts) {
+    for (final (i, s) in lineStarts.indexed) {
       final line = _lineAt(s);
-      if (_numberedPrefix.firstMatch(line) case final m?) {
+      if (headings[i] < 0) {
+        n = 0;
+      } else if (_numberedPrefix.firstMatch(line) case final m?) {
         n++;
         if (m.group(1) != '$n') fixes.add((s, s + m.group(1)!.length, '$n'));
       } else if (line.isEmpty || line.startsWith(bulletPrefix)) {
@@ -373,6 +570,32 @@ class RichTextModel {
     }
     for (final (start, end, number) in fixes.reversed) {
       replace(start, end, number);
+    }
+    _fixCodePrefixes();
+  }
+
+  /// Every code line starts with [codePrefix], and only code lines (a
+  /// line that stopped being code, or a prefix pulled up into another
+  /// line, loses it).
+  void _fixCodePrefixes() {
+    final starts = lineStarts;
+    for (var i = starts.length - 1; i >= 0; i--) {
+      final s = starts[i];
+      final line = _lineAt(s);
+      final code = headings[i] < 0;
+      // Strays after the start, from the last back.
+      var text = line;
+      for (
+        var at = text.lastIndexOf(codePrefix);
+        at > 0;
+        at = text.lastIndexOf(codePrefix, at - 1)
+      ) {
+        replace(s + at, s + at + 1, '');
+        text = _lineAt(s);
+      }
+      final has = _lineAt(s).startsWith(codePrefix);
+      if (code && !has) replace(s, s, codePrefix);
+      if (!code && has) replace(s, s + 1, '');
     }
   }
 
@@ -387,8 +610,28 @@ class RichTextModel {
       if (i > 0) out.write('\n');
       final e = _lineEnd(s);
       final line = text.substring(s, e);
-      final prefix = listPrefixOf(line);
       final level = headings[i];
+      if (level < 0) {
+        // A block's first line opens the fence (with its language), its
+        // last closes it. The fence is longer than any run of backticks
+        // starting a line in it.
+        final (first, last) = _block(i);
+        if (i == first) {
+          final language = languageOf(level);
+          final id = language == null ? '' : codeLanguages[language].id;
+          out.write('${_fenceFor(i)}$id\n');
+        }
+        out.write(
+          line.startsWith(codePrefix)
+              ? line.substring(codePrefix.length)
+              : line,
+        );
+        if (i == last) {
+          out.write('\n${_fenceFor(i)}');
+        }
+        continue;
+      }
+      final prefix = listPrefixOf(line);
       if (level > 0) {
         out.write('${'#' * level} ');
       } else if (prefix?.kind == ListKind.bullet) {
@@ -400,7 +643,9 @@ class RichTextModel {
       var inline = _inlineMarkdown(from, e);
       // A plain line that would read back as a list item or a heading.
       if (level == 0 && prefix == null) {
-        if (inline.startsWith('- ') || _headingPrefix.hasMatch(inline)) {
+        if (inline.startsWith('- ') ||
+            inline.startsWith('```') ||
+            _headingPrefix.hasMatch(inline)) {
           inline = '\\$inline';
         } else if (_numberedPrefix.firstMatch(inline) case final m?) {
           inline = '${m.group(1)}\\${inline.substring(m.group(1)!.length)}';
@@ -409,6 +654,23 @@ class RichTextModel {
       out.write(inline);
     }
     return out.toString();
+  }
+
+  /// The fence around the code block line [i] is in: backticks, more
+  /// than start any of its lines (at least three).
+  String _fenceFor(int i) {
+    final (first, last) = _block(i);
+    final starts = lineStarts;
+    var longest = 2;
+    for (var l = first; l <= last; l++) {
+      final line = _lineAt(starts[l]).replaceFirst(codePrefix, '');
+      var n = 0;
+      while (n < line.length && line.codeUnitAt(n) == 0x60) {
+        n++;
+      }
+      longest = math.max(longest, n);
+    }
+    return '`' * (longest + 1);
   }
 
   String _inlineMarkdown(int from, int to) {
@@ -475,11 +737,45 @@ class RichTextModel {
     final text = StringBuffer();
     final marks = <Mark>[];
     final headings = <int>[];
-    for (final (i, line) in markdown.split('\n').indexed) {
-      if (i > 0) text.write('\n');
+    // The fence of the code block it's in, if any, and whether it has
+    // had a line yet.
+    String? fence;
+    var level = codeLine;
+    var opened = false;
+    var first = true;
+    void newLine(int level) {
+      if (!first) text.write('\n');
+      first = false;
+      headings.add(level);
+    }
+
+    for (final line in markdown.split('\n')) {
+      if (fence != null) {
+        final l = line.trimRight();
+        if (l.startsWith(fence) && l.replaceAll('`', '').isEmpty) {
+          // An empty block still has its one (empty) line.
+          if (opened) {
+            newLine(level);
+            text.write(codePrefix);
+          }
+          fence = null;
+        } else {
+          newLine(level);
+          text.write('$codePrefix${line.replaceAll(codePrefix, ' ')}');
+          opened = false;
+        }
+        continue;
+      }
+      if (_fence.firstMatch(line.trimRight()) case final m?) {
+        fence = m[1];
+        level = _levelForFence(m[2]!);
+        opened = true;
+        continue;
+      }
+      newLine(0);
       var rest = line;
       final heading = _headingPrefix.firstMatch(rest);
-      headings.add(heading?.group(1)!.length ?? 0);
+      headings.last = heading?.group(1)!.length ?? 0;
       if (heading != null) {
         rest = rest.substring(heading.end);
       } else if (rest.startsWith('- ')) {
@@ -490,6 +786,11 @@ class RichTextModel {
         rest = rest.substring(m.end);
       }
       _parseInline(rest, text, marks);
+    }
+    // A block left open at the end, before any line.
+    if (fence != null && opened) {
+      newLine(level);
+      text.write(codePrefix);
     }
     return RichTextModel(text.toString(), marks, headings);
   }

@@ -1,6 +1,7 @@
 import 'package:codename/tasks/rich_text/rich_text_editor.dart';
 import 'package:codename/tasks/rich_text/rich_text_model.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:codename/tasks/rich_text/code_highlight.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -340,6 +341,27 @@ void main() {
       expect(c.toMarkdown(), '[https://x](https://x)read the docs');
     });
 
+    test('a click opens a link only on its characters, not beside it', () {
+      final c = RichTextController.fromMarkdown('a [link](https://x) b');
+      TextSelection at(int o, [TextAffinity a = TextAffinity.downstream]) =>
+          TextSelection.collapsed(offset: o, affinity: a);
+      c.selection = at(4);
+      expect(c.clickedLink?.url, 'https://x');
+      // Just before it (the space's right half) and just after it.
+      c.selection = at(2, TextAffinity.upstream);
+      expect(c.clickedLink, isNull);
+      c.selection = at(6);
+      expect(c.clickedLink, isNull);
+      // Its first character's left half, its last one's right half.
+      c.selection = at(2);
+      expect(c.clickedLink, isNotNull);
+      c.selection = at(6, TextAffinity.upstream);
+      expect(c.clickedLink, isNotNull);
+      // A selection is for editing it.
+      c.selection = const TextSelection(baseOffset: 2, extentOffset: 6);
+      expect(c.clickedLink, isNull);
+    });
+
     test('addresses without a scheme get https', () {
       expect(normalizeUrl(' example.com '), 'https://example.com');
       expect(normalizeUrl('mailto:a@b.c'), 'mailto:a@b.c');
@@ -413,6 +435,179 @@ void main() {
       m.replace(2, 2, 'a\nb\nc');
       expect(m.text, 'Tia\nb\nctle');
       expect(m.headings, [3, 0, 0]);
+    });
+  });
+
+  group('code blocks', () {
+    // Each code line starts with the prefix its number is drawn in.
+    const p = codePrefix;
+
+    /// [lines] as a code block of [language], prefixed as the editor has
+    /// them.
+    RichTextModel code(List<String> lines, [int level = codeLine]) =>
+        RichTextModel(lines.map((l) => '$p$l').join('\n'), const [], [
+          for (final _ in lines) level,
+        ]);
+
+    test('read and write as fenced lines, taken as they are', () {
+      const md =
+          'before\n\n```\nfinal a = **b**;\n\n- not a list\n```\n\nafter';
+      final m = RichTextModel.fromMarkdown(md);
+      expect(
+        m.text,
+        'before\n\n${p}final a = **b**;\n$p\n$p- not a list\n\nafter',
+      );
+      expect(m.headings, [0, 0, codeLine, codeLine, codeLine, 0, 0]);
+      expect(m.marks, isEmpty);
+      expect(m.toMarkdown(), md);
+    });
+
+    test('an unknown language is dropped; an empty block keeps one line', () {
+      final m = RichTextModel.fromMarkdown('```cobol\nx\n```');
+      expect(m.text, '${p}x');
+      expect(m.toMarkdown(), '```\nx\n```');
+      final e = RichTextModel.fromMarkdown('```\n```');
+      expect(e.text, p);
+      expect(e.headings, [codeLine]);
+      expect(e.toMarkdown(), '```\n\n```');
+    });
+
+    test('an unclosed fence runs to the end', () {
+      final m = RichTextModel.fromMarkdown('a\n```\nb\nc');
+      expect(m.text, 'a\n${p}b\n${p}c');
+      expect(m.headings, [0, codeLine, codeLine]);
+    });
+
+    test('a fence inside code is longer than any backticks in it', () {
+      final m = code(['```']);
+      expect(m.toMarkdown(), '````\n```\n````');
+      expect(RichTextModel.fromMarkdown(m.toMarkdown()).text, '$p```');
+      // A plain line of backticks is escaped.
+      final plain = RichTextModel('```');
+      final back = RichTextModel.fromMarkdown(plain.toMarkdown());
+      expect(back.text, '```');
+      expect(back.headings, [0]);
+    });
+
+    test('toggling puts the prefix on, takes list prefixes and marks off', () {
+      final m = RichTextModel('• one\ntwo', const [Mark(MarkType.bold, 6, 9)]);
+      m.toggleCode(0, 8);
+      expect(m.text, '${p}one\n${p}two');
+      expect(m.headings, [codeLine, codeLine]);
+      expect(m.marks, isEmpty);
+      expect(m.isCode(5), isTrue);
+      m.toggleCode(0, 0);
+      expect(m.text, 'one\n${p}two');
+      expect(m.headings, [0, codeLine]);
+    });
+
+    test('Return makes the next line of code; on an empty last line, out', () {
+      final m = code(['a']);
+      m.tracked = [2];
+      m.paragraph(2, 2);
+      expect(m.text, '${p}a\n$p');
+      expect(m.headings, [codeLine, codeLine]);
+      // The cursor goes past the new line's prefix.
+      expect(m.tracked, [4]);
+      m.paragraph(4, 4);
+      expect(m.text, '${p}a\n');
+      expect(m.headings, [codeLine, 0]);
+    });
+
+    test('Backspace at a line\'s start joins it up, or leaves the block', () {
+      final m = code(['a', 'b']);
+      expect(m.codeBackspace(4), isTrue);
+      expect(m.text, '${p}ab');
+      expect(m.codeBackspace(1), isTrue);
+      expect(m.text, 'ab');
+      expect(m.headings, [0]);
+      expect(m.codeBackspace(1), isFalse);
+    });
+
+    test('a pasted line break stays in the code, prefixed', () {
+      final m = code(['ab']);
+      m.replace(2, 2, 'x\ny');
+      m.renumber();
+      expect(m.text, '${p}ax\n${p}yb');
+      expect(m.headings, [codeLine, codeLine]);
+    });
+
+    test('list and numbering rules leave code alone', () {
+      final m = RichTextModel('1. a\n${p}1. b\n1. c', const [], [
+        0,
+        codeLine,
+        0,
+      ]);
+      m.renumber();
+      expect(m.text, '1. a\n${p}1. b\n1. c');
+      m.replace(10, 10, '\n');
+      m.afterNewline(10);
+      m.renumber();
+      expect(m.text, '1. a\n${p}1. b\n$p\n1. c');
+      expect(m.prefixBefore(9), isNull);
+    });
+
+    test('a block\'s language is read, written and set for all of it', () {
+      final ts = codeLanguages.indexWhere((l) => l.id == 'typescript');
+      final m = RichTextModel.fromMarkdown('```ts\na\nb\n```');
+      expect(m.codeLanguageAt(3), ts);
+      expect(m.toMarkdown(), '```typescript\na\nb\n```');
+      final cs = codeLanguages.indexWhere((l) => l.name == 'C#');
+      m.setCodeLanguage(0, cs);
+      expect([m.codeLanguageAt(0), m.codeLanguageAt(3)], [cs, cs]);
+      expect(m.toMarkdown(), '```csharp\na\nb\n```');
+      m.setCodeLanguage(0, null);
+      expect(m.toMarkdown(), '```\na\nb\n```');
+    });
+
+    test('new lines keep the block\'s language; blocks don\'t merge', () {
+      final m = RichTextModel.fromMarkdown('```python\na\n```\n```go\nb\n```');
+      expect(m.text, '${p}a\n${p}b');
+      m.paragraph(2, 2);
+      expect(m.toMarkdown(), '```python\na\n\n```\n```go\nb\n```');
+    });
+
+    test('a comment keeps code as plain text', () {
+      final m = RichTextModel.fromMarkdown('```\nx\n```')..clearCode();
+      expect(m.text, 'x');
+      expect(m.headings, [0]);
+    });
+
+    test('Tab indents at the cursor, or each selected line; Shift-Tab out', () {
+      final m = code(['a', 'b']);
+      m.tracked = [2];
+      m.indentCode(2, 2, outdent: false);
+      expect(m.text, '${p}a  \n${p}b');
+      expect(m.tracked, [4]);
+      m.indentCode(1, 7, outdent: false);
+      expect(m.text, '$p  a  \n$p  b');
+      m.indentCode(1, 1, outdent: true);
+      expect(m.text, '${p}a  \n$p  b');
+      // Never past the code's start.
+      m.indentCode(1, 1, outdent: true);
+      expect(m.text, '${p}a  \n$p  b');
+      // Not in plain text.
+      final plain = RichTextModel('a');
+      plain.indentCode(0, 0, outdent: false);
+      expect(plain.text, 'a');
+    });
+
+    test('highlighting colors keywords, strings and comments', () {
+      final ts = codeLanguages.indexWhere((l) => l.id == 'typescript');
+      const src = 'const a: string = "hi"; // note';
+      final tokens = highlightCode(src, ts);
+      CodeKind? at(String part) {
+        final i = src.indexOf(part);
+        return tokens.where((t) => t.start <= i && i < t.end).firstOrNull?.kind;
+      }
+
+      expect(at('const'), CodeKind.keyword);
+      expect(at('"hi"'), CodeKind.string);
+      expect(at('// note'), CodeKind.comment);
+      expect(at(' = '), isNull);
+      final dart = codeLanguages.indexWhere((l) => l.name == 'Dart');
+      final dartTokens = highlightCode('final x = 1;', dart);
+      expect(dartTokens.first, (start: 0, end: 5, kind: CodeKind.keyword));
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/scheduler.dart';
 
+import '../widgets/plain_scroll_view.dart';
 import '../widgets/no_ripple.dart';
 
 import 'dart:async';
@@ -806,7 +807,7 @@ class _TaskEditorState extends State<TaskEditor> {
               Expanded(
                 child: NotificationListener<ScrollNotification>(
                   onNotification: _onScroll,
-                  child: SingleChildScrollView(
+                  child: PlainScrollView(
                     // Extra room at the bottom, so the last field can scroll up clear
                     // of the window edge.
                     padding: const EdgeInsets.fromLTRB(24, _gap, 24, 120),
@@ -923,6 +924,8 @@ class _TaskEditorState extends State<TaskEditor> {
                               // edited, back as its toolbar fades in.
                               idleLift: _descriptionIdleLift,
                               controller: _description,
+                              // Everything, code blocks too.
+                              tools: const {...RichTextTool.values},
                               // Toolbar and outline only while editing.
                               toolsWhileEditing: true,
                               // The same size as the section labels.
@@ -1797,13 +1800,22 @@ class _TaskEditorState extends State<TaskEditor> {
               padding: EdgeInsets.zero,
               foregroundColor: context.colors.placeholder,
               overlayColor: context.colors.text,
+              // The whole box, its icon and text in the middle of it.
+              minimumSize: const Size.fromHeight(96),
+              alignment: Alignment.center,
             ),
             child: const Column(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               spacing: 4,
               children: [
                 Icon(Symbols.add_photo_alternate),
-                Text('Add card image', style: TextStyle(fontSize: 12)),
+                Text(
+                  'Add card image',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12),
+                ),
               ],
             ),
           ),

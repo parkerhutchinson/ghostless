@@ -467,6 +467,16 @@ to make any changes it needs. None of it is done yet.
     what the server no longer has rather than re-uploading it (the
     delicate part: unit test it in the sync engine). Each Mac also
     purges its own synced tombstones past the window.
+- **Sign-in security:** signing in is email + a 6-digit code, so an
+  account is only as safe as its email inbox, and codes can be phished
+  (a fake site relays them). Before release: remove the temporary
+  `123456` bypass (anyone can sign in as anyone with it), keep codes
+  single-use and short-lived (5–10 minutes), and check Supabase Auth's
+  rate limits on attempts per email and IP. Then consider **passkeys**
+  (Touch ID on the Mac): they can't be phished or reused. Keep email
+  codes for signing up and recovering an account, and offer a passkey
+  for everyday sign-in (check Supabase Auth's passkey/WebAuthn support
+  first).
 - **Orphaned files are never cleaned up:** files in storage that no
   record refers to (the Developer view lists them) stay, and are paid
   for. Plan: a scheduled Edge Function (`pg_cron` + `pg_net`, after the
