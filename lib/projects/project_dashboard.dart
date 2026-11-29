@@ -3,6 +3,7 @@ import '../status/status_update.dart';
 import '../status/status_updates_scope.dart';
 import '../widgets/watched.dart';
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -15,6 +16,7 @@ import '../comments/task_comments.dart' show commentTime;
 import '../profiles/profiles_scope.dart';
 import '../reminders/reminders.dart';
 import '../tasks/rich_text/rich_text_editor.dart';
+import '../tasks/attachments.dart' show AttachmentGrid;
 import '../tasks/task.dart';
 import '../tasks/task_board.dart' show headerButtonFill;
 import '../widgets/bottom_fade.dart';
@@ -32,14 +34,14 @@ const _sectionGap = 16.0;
 
 /// A column tile is never narrower than this; the grid fits as many to a
 /// row as it can.
-const _minColumnTile = 200.0;
+const _minColumnTile = 180.0;
 
 /// An Assigned to you tile is never narrower than this.
 const _minAssignedTile = 180.0;
 
-/// The most ring tiles to a row, however wide the pane: two, in the
+/// The most ring tiles to a row, however wide the pane: three, in the
 /// dashboard's half-width column.
-const _maxPerRow = 2;
+const _maxPerRow = 3;
 
 /// The dashboard's width at most, centered in the pane: the list view's
 /// ([listMaxWidth], which includes the side padding).
@@ -67,7 +69,21 @@ class ProjectDashboard extends StatefulWidget {
     this.onOpenTask,
     this.onOpenStatus,
     this.onOpenProject,
+    this.resourceFile,
+    this.onAddResources,
+    this.onRemoveResource,
   });
+
+  /// Where one of [Project.resources] is on disk; without it there's no
+  /// Resources section.
+  final File Function(String name)? resourceFile;
+
+  /// Asks for files to add to the project's resources; null when they
+  /// can't be changed.
+  final VoidCallback? onAddResources;
+
+  /// Removes one of the project's resources (and its file).
+  final ValueChanged<Attachment>? onRemoveResource;
 
   /// Opens a project (one of Assigned to you's, clicked on a personal
   /// dashboard).
@@ -160,10 +176,13 @@ class _ProjectDashboardState extends State<ProjectDashboard>
           constraints: const BoxConstraints(maxWidth: _maxWidth),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final overview = _overview(personal, stats);
-              final charts = _charts(stats);
+              final overview = [
+                ..._overview(personal, stats),
+                ..._charts(personal, stats),
+              ];
+              final charts = _summary(personal, stats);
               if (constraints.maxWidth < _sideBySideFrom) {
-                // Narrow: one column, the charts under the overview.
+                // Narrow: one column, the totals under the rest.
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -173,7 +192,8 @@ class _ProjectDashboardState extends State<ProjectDashboard>
                   ],
                 );
               }
-              // Half each: the overview, then the circle charts.
+              // Half each: the overview and the circle charts, then the
+              // totals.
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: _sectionGap,
@@ -200,27 +220,26 @@ class _ProjectDashboardState extends State<ProjectDashboard>
   }
 
   /// The overview, one tile under another: the description (with the
-  /// project's mark), the latest status, the total and who's assigned; on
-  /// a personal dashboard the total and its owner, then their reminders
-  /// and their tasks on the shared boards.
+  /// project's mark) and the latest status; on a personal dashboard its
+  /// owner's tasks on the shared boards instead.
   List<Widget> _overview(bool personal, ProjectStats stats) {
     final ProjectDashboard(:project, :tasks, :onEdit) = widget;
     return [
-      _SectionHeader(
-        'Overview',
-        actions: [
-          if (!personal && onEdit != null)
-            (
-              icon: Symbols.edit,
-              tooltip: 'Edit description',
-              onPressed: onEdit,
-            ),
-        ],
-      ),
-      DashboardCells(
-        perRow: 1,
-        children: [
-          if (!personal) ...[
+      if (!personal) ...[
+        _SectionHeader(
+          'Overview',
+          actions: [
+            if (!personal && onEdit != null)
+              (
+                icon: Symbols.edit,
+                tooltip: 'Edit description',
+                onPressed: onEdit,
+              ),
+          ],
+        ),
+        DashboardCells(
+          perRow: 1,
+          children: [
             _DescriptionView(
               key: ValueKey(project.description),
               project: project,
@@ -232,22 +251,83 @@ class _ProjectDashboardState extends State<ProjectDashboard>
               onOpen: widget.onOpenStatus,
             ),
           ],
+        ),
+        // The files attached to the project.
+        if (widget.resourceFile case final fileOf?) ...[
+          const SizedBox(height: _sectionGap),
+          _Resources(
+            resources: project.resources,
+            fileOf: fileOf,
+            onAdd: widget.onAddResources,
+            onRemove: widget.onRemoveResource,
+          ),
+        ],
+      ],
+      // A personal dashboard: its owner's tasks on the shared boards
+      // too.
+      if (project.ownerId case final owner?) ...[
+        if (!personal) const SizedBox(height: _sectionGap),
+        Builder(
+          builder: (context) {
+            final elsewhere = assignedElsewhere(
+              widget.projects,
+              tasks,
+              owner,
+              now: DateTime.now(),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SectionHeader(
+                  'Assigned to you in other projects',
+                  count: elsewhere.length,
+                ),
+                _AssignedGrid(
+                  stats: elsewhere,
+                  rings: _rings,
+                  onOpen: widget.onOpenProject,
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    ];
+  }
+
+  /// The circle charts: each column's tasks done.
+  List<Widget> _charts(bool personal, ProjectStats stats) {
+    return [
+      // Under the overview, or a personal dashboard's tasks elsewhere.
+      const SizedBox(height: _sectionGap),
+      _SectionHeader('Completed by column', count: stats.columns.length),
+      _ColumnGrid(stats: stats, rings: _rings),
+    ];
+  }
+
+  /// The total and who's assigned; on a personal dashboard the total, its
+  /// owner and their reminders.
+  List<Widget> _summary(bool personal, ProjectStats stats) {
+    return [
+      const _SectionHeader('Summary'),
+      DashboardCells(
+        perRow: 1,
+        children: [
+          // A personal project: its owner first, instead of who's
+          // assigned.
+          if (personal) _ProfileTile(profileId: widget.project.ownerId),
           TotalTile(total: stats.total, done: stats.done, intro: _rings),
-          // A personal project: its owner, instead of who's assigned.
-          if (personal)
-            _ProfileTile(profileId: project.ownerId)
-          else
-            _PeopleTile(stats: stats, intro: _rings),
+          if (!personal) _PeopleTile(stats: stats, intro: _rings),
         ],
       ),
       // A personal dashboard: its owner's reminders still to go off, on
       // any board.
-      if (project.ownerId case final owner?) ...[
+      if (widget.project.ownerId case final owner?) ...[
         const SizedBox(height: _sectionGap),
         Builder(
           builder: (context) {
             final reminders = activeReminders(
-              tasks,
+              widget.tasks,
               profileId: owner,
               now: DateTime.now(),
             );
@@ -279,43 +359,14 @@ class _ProjectDashboardState extends State<ProjectDashboard>
           },
         ),
       ],
-      // A personal dashboard: its owner's tasks on the shared boards
-      // too.
-      if (project.ownerId case final owner?) ...[
+      if (!personal) ...[
         const SizedBox(height: _sectionGap),
-        Builder(
-          builder: (context) {
-            final elsewhere = assignedElsewhere(
-              widget.projects,
-              tasks,
-              owner,
-              now: DateTime.now(),
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SectionHeader(
-                  'Assigned to you in other projects',
-                  count: elsewhere.length,
-                ),
-                _AssignedGrid(
-                  stats: elsewhere,
-                  rings: _rings,
-                  onOpen: widget.onOpenProject,
-                ),
-              ],
-            );
-          },
+        _StatusTimeline(
+          key: ValueKey(widget.project.id),
+          projectId: widget.project.id,
+          onOpen: widget.onOpenStatus,
         ),
       ],
-    ];
-  }
-
-  /// The circle charts: each column's tasks done.
-  List<Widget> _charts(ProjectStats stats) {
-    return [
-      _SectionHeader('Completed by column', count: stats.columns.length),
-      _ColumnGrid(stats: stats, rings: _rings),
     ];
   }
 }
@@ -410,6 +461,16 @@ class DashboardCells extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final line = BorderSide(color: context.colors.cardBorder);
+    // The first row's cells draw the top edge, so it runs only as far as
+    // they do.
+    Widget cell(int i) => i < perRow && topLine
+        ? DecoratedBox(
+            // Over the tile's fill, not under it.
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(border: Border(top: line)),
+            child: children[i],
+          )
+        : children[i];
     return Container(
       decoration: BoxDecoration(border: Border(left: line)),
       child: Column(
@@ -423,24 +484,10 @@ class DashboardCells extends StatelessWidget {
                   for (var i = start; i < start + perRow; i++)
                     Expanded(
                       flex: switch (flex) {
-                        final f? when perRow > 1 && i - start < f.length =>
-                          f[i - start],
+                        final f? when i - start < f.length => f[i - start],
                         _ => 1,
                       },
-                      child: i >= children.length
-                          ? const SizedBox()
-                          // The first row's cells draw the top edge, so
-                          // it runs only as far as they do.
-                          : start == 0 && topLine
-                          ? DecoratedBox(
-                              // Over the tile's fill, not under it.
-                              position: DecorationPosition.foreground,
-                              decoration: BoxDecoration(
-                                border: Border(top: line),
-                              ),
-                              child: children[i],
-                            )
-                          : children[i],
+                      child: i >= children.length ? const SizedBox() : cell(i),
                     ),
                 ],
               ),
@@ -1269,7 +1316,7 @@ class _Mark extends StatelessWidget {
   const _Mark({required this.project});
   final Project project;
 
-  static const _size = 60.0;
+  static const _size = 90.0;
 
   @override
   Widget build(BuildContext context) => switch (project.logo) {
@@ -1340,7 +1387,8 @@ class _DescriptionViewState extends State<_DescriptionView> {
       padding: const EdgeInsets.all(20),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
+        // Room between the text and the logo.
+        spacing: 40,
         children: [
           // Read only; its links open.
           Expanded(child: RichTextView(markdown: widget.markdown)),
@@ -1452,4 +1500,256 @@ class _NoReminders extends StatelessWidget {
       style: TextStyle(fontSize: 12.5, color: context.colors.mutedText),
     ),
   );
+}
+
+/// Every status the project has had, newest first, on a line: a dot in
+/// each status's color, the line between two dots shading from one to the
+/// other, so the way it went shows at a glance. Clicking one opens the
+/// status updates.
+class _StatusTimeline extends StatelessWidget {
+  const _StatusTimeline({super.key, required this.projectId, this.onOpen});
+  final String projectId;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = StatusUpdatesScope.maybeOf(context);
+    if (scope == null) return const SizedBox.shrink();
+    return Watched<List<StatusUpdate>>(
+      watch: () => scope.repo.watch(projectId),
+      current: () => scope.repo.forProject(projectId),
+      builder: (context, updates) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SectionHeader('Status history', count: updates.length),
+          DashboardCells(
+            perRow: 1,
+            children: [
+              if (updates.isEmpty)
+                DashboardTile(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'No status updates yet.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: context.colors.mutedText,
+                    ),
+                  ),
+                )
+              else
+                DashboardTile(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < updates.length; i++)
+                        _TimelineEntry(
+                          update: updates[i],
+                          newer: i == 0 ? null : updates[i - 1].status,
+                          older: i == updates.length - 1
+                              ? null
+                              : updates[i + 1].status,
+                          onOpen: onOpen,
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One status on the timeline: the rail (its dot, the line to the
+/// newer and older ones), then who set it and when.
+class _TimelineEntry extends StatelessWidget {
+  const _TimelineEntry({
+    required this.update,
+    this.newer,
+    this.older,
+    this.onOpen,
+  });
+  final StatusUpdate update;
+  final ProjectStatus? newer, older;
+  final VoidCallback? onOpen;
+
+  static const _rail = 20.0;
+  static const _vertical = 10.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return InkWell(
+      onTap: onOpen,
+      hoverColor: colors.rowHover,
+      mouseCursor: onOpen == null ? null : SystemMouseCursors.click,
+      splashFactory: NoSplash.splashFactory,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SizedBox(
+                width: _rail,
+                child: CustomPaint(
+                  painter: _RailPainter(
+                    color: update.status.color,
+                    newer: newer?.color,
+                    older: older?.color,
+                    // Level with the status label's middle.
+                    dotY: _vertical + 9,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, _vertical, 16, _vertical),
+                child: StatusUpdateView(
+                  update: update,
+                  showBody: false,
+                  dot: false,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A timeline entry's rail: the line from the newer status down to this
+/// one's dot and on to the older one, each half shading toward the
+/// neighbour's color (meeting it halfway, at the rows' edge).
+class _RailPainter extends CustomPainter {
+  _RailPainter({
+    required this.color,
+    required this.dotY,
+    this.newer,
+    this.older,
+  });
+  final Color color;
+  final Color? newer, older;
+  final double dotY;
+
+  static const _dot = 6.0, _stroke = 2.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = size.width / 2;
+    void segment(double from, double to, Color a, Color b) {
+      canvas.drawLine(
+        Offset(x, from),
+        Offset(x, to),
+        Paint()
+          ..strokeWidth = _stroke
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [a, b],
+          ).createShader(Rect.fromLTRB(0, from, size.width, to)),
+      );
+    }
+
+    if (newer case final n?) {
+      segment(0, dotY, Color.lerp(n, color, 0.5)!, color);
+    }
+    if (older case final o?) {
+      segment(dotY, size.height, color, Color.lerp(color, o, 0.5)!);
+    }
+    canvas.drawCircle(Offset(x, dotY), _dot, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_RailPainter old) =>
+      old.color != color ||
+      old.newer != newer ||
+      old.older != older ||
+      old.dotY != dotY;
+}
+
+/// The project's resources, as a task's attachments are shown in its
+/// form ([AttachmentGrid]): square tiles with an upload tile at the end;
+/// the ✎ on the heading (✓ while editing) shows a ✕ on each to remove
+/// it.
+class _Resources extends StatefulWidget {
+  const _Resources({
+    required this.resources,
+    required this.fileOf,
+    this.onAdd,
+    this.onRemove,
+  });
+  final List<Attachment> resources;
+  final File Function(String name) fileOf;
+  final VoidCallback? onAdd;
+  final ValueChanged<Attachment>? onRemove;
+
+  @override
+  State<_Resources> createState() => _ResourcesState();
+}
+
+class _ResourcesState extends State<_Resources> {
+  bool _editing = false;
+
+  @override
+  void didUpdateWidget(_Resources old) {
+    super.didUpdateWidget(old);
+    // Nothing left to edit.
+    if (widget.resources.isEmpty) _editing = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remove = widget.onRemove;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionHeader(
+          'Resources',
+          count: widget.resources.length,
+          actions: [
+            if (remove != null && widget.resources.isNotEmpty)
+              (
+                icon: _editing ? Symbols.check : Symbols.edit,
+                tooltip: _editing ? 'Done' : 'Edit resources',
+                onPressed: () => setState(() => _editing = !_editing),
+              ),
+          ],
+        ),
+        // Boxed like the other tiles, but not in [DashboardCells]: the
+        // grid can't be measured for its rows' even heights.
+        DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: context.colors.cardBorder),
+              top: BorderSide(color: context.colors.cardBorder),
+            ),
+          ),
+          child: DashboardTile(
+            child: widget.resources.isEmpty && widget.onAdd == null
+                ? Text(
+                    'No resources yet.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: context.colors.mutedText,
+                    ),
+                  )
+                : AttachmentGrid(
+                    attachments: widget.resources,
+                    fileOf: (a) => widget.fileOf(a.file),
+                    onAdd: widget.onAdd,
+                    addTooltip: 'Add files',
+                    editing: _editing,
+                    onRemove: remove ?? (_) {},
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
 }

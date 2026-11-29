@@ -43,7 +43,11 @@ Future<void> main() async {
   // is connected in Settings; made below, once the repositories exist.
   FileSync? files;
 
-  final projects = ProjectRepository(data.store);
+  final projects = ProjectRepository(
+    data.store,
+    appDirectory: data.directory,
+    onFileDeleted: (name) => files?.deleted('projects/$name'),
+  )..deleteUnusedResources();
   // Whoever uses the app on this Mac; the first launch with profiles makes
   // one (taking over the theme picked before) along with its personal
   // project.
@@ -97,7 +101,8 @@ Future<void> main() async {
   );
 
   // Every file a record refers to, by where it's kept online: tasks'
-  // images and attachments, profile photos, background images.
+  // images and attachments, profile photos, background images, project
+  // resources.
   files = FileSync(
     data.store,
     files: () => [
@@ -109,8 +114,11 @@ Future<void> main() async {
           (path: 'profiles/$name', file: profiles.imageFile(name)),
       for (final name in settings.backgroundImagesInUse)
         (path: 'backgrounds/$name', file: settings.backgroundFile(name)),
+      for (final p in projects.current())
+        for (final r in p.resources)
+          (path: 'projects/${r.file}', file: projects.resourceFile(r.file)),
     ],
-  )..start([tasks.watch(), profiles.watch()]);
+  )..start([tasks.watch(), profiles.watch(), projects.watch()]);
 
   // Comments on tasks; each one tells the task's assignee (Activity).
   final comments = CommentRepository(

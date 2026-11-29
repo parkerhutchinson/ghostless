@@ -46,6 +46,7 @@ const appSchema = <String, Map<String, ValueKind>>{
     'labelColors': ValueKind.object,
     'description': ValueKind.string,
     'status': ValueKind.string,
+    'resources': ValueKind.objectList,
     'createdAt': ValueKind.timestamp,
   },
   'tasks': {

@@ -115,8 +115,7 @@ const _monthNames = [
 ];
 
 /// A day as shown in the date box: `Nov 20, 2026`.
-String formatDate(DateTime day) =>
-    '${formatMonthDay(day)}, ${day.year}';
+String formatDate(DateTime day) => '${formatMonthDay(day)}, ${day.year}';
 
 /// A day without its year: `Nov 20`.
 String formatMonthDay(DateTime day) =>

@@ -15,6 +15,7 @@ void main() {
     expect([for (final k in stats.kinds) (k.kind, k.files, k.bytes)], [
       (StoredKind.cardImages, 2, 150),
       (StoredKind.attachments, 1, 1000),
+      (StoredKind.resources, 0, 0),
       (StoredKind.profilePhotos, 0, 0),
       (StoredKind.backgrounds, 0, 0),
     ]);

@@ -989,6 +989,8 @@ final class McpTools {
     'columns': [
       for (final c in p.columns) {'id': c.id, 'name': c.title},
     ],
+    // The files attached to it, by the names they were added with.
+    'resources': [for (final r in p.resources) r.name],
     'taskCount': tasks.inProject(p.id).length,
   };
 

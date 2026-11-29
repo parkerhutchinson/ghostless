@@ -3,6 +3,7 @@
 enum StoredKind {
   cardImages('Card images'),
   attachments('Attachments'),
+  resources('Project resources'),
   profilePhotos('Profile photos'),
   backgrounds('Backgrounds');
 

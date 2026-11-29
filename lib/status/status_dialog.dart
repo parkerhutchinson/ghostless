@@ -717,16 +717,25 @@ class _NoUpdates extends StatelessWidget {
 
 /// The status as a small mark: its colored dot and name.
 class StatusLabel extends StatelessWidget {
-  const StatusLabel(this.status, {super.key, this.fontSize = 13});
+  const StatusLabel(
+    this.status, {
+    super.key,
+    this.fontSize = 13,
+    this.dot = true,
+  });
   final ProjectStatus status;
   final double fontSize;
+
+  /// False without the colored dot (the dashboard's timeline draws its
+  /// own).
+  final bool dot;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 7,
     children: [
-      Icon(Icons.circle, size: 10, color: status.color),
+      if (dot) Icon(Icons.circle, size: 10, color: status.color),
       Text(
         status.label,
         style: TextStyle(
@@ -747,9 +756,13 @@ class StatusUpdateView extends StatelessWidget {
     required this.update,
     this.fontSize = 13,
     this.showBody = true,
+    this.dot = true,
   });
   final StatusUpdate update;
   final double fontSize;
+
+  /// False without the status's dot ([StatusLabel.dot]).
+  final bool dot;
 
   /// False for just the status, author and time (the dialog's list).
   final bool showBody;
@@ -763,7 +776,7 @@ class StatusUpdateView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 10,
       children: [
-        StatusLabel(update.status, fontSize: fontSize + 1),
+        StatusLabel(update.status, fontSize: fontSize + 1, dot: dot),
         Row(
           spacing: 8,
           children: [

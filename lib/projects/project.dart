@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tasks/task.dart' show TaskColumn, defaultColumns;
+import '../tasks/task.dart' show Attachment, TaskColumn, defaultColumns;
 import 'project_logo.dart';
 
 /// Colors a project can have, by index.
@@ -102,8 +102,14 @@ final class Project {
     this.labelColors = const {},
     this.description = '',
     this.status,
+    this.resources = const [],
     required this.createdAt,
   });
+
+  /// Files attached to the project (any kind: documents, images,
+  /// spreadsheets), in the order added; listed on its dashboard. Kept in
+  /// [ProjectRepository.resourcesDir].
+  final List<Attachment> resources;
 
   /// How it's going (shared projects only); null until one is picked.
   final ProjectStatus? status;
@@ -162,6 +168,7 @@ final class Project {
     Map<String, int>? labelColors,
     String? description,
     Object? status = _keep,
+    List<Attachment>? resources,
   }) => Project(
     id: id,
     name: name ?? this.name,
@@ -174,6 +181,7 @@ final class Project {
     labelColors: labelColors ?? this.labelColors,
     description: description ?? this.description,
     status: identical(status, _keep) ? this.status : status as ProjectStatus?,
+    resources: resources ?? this.resources,
     createdAt: createdAt,
   );
 
@@ -192,6 +200,7 @@ final class Project {
     'labelColors': labelColors,
     'description': description,
     'status': status?.name,
+    'resources': [for (final r in resources) r.toJson()],
     'createdAt': createdAt.toUtc().toIso8601String(),
   };
 
@@ -211,6 +220,10 @@ final class Project {
     },
     description: json['description'] as String? ?? '',
     status: ProjectStatus.from(json['status']),
+    resources: [
+      for (final r in json['resources'] as List? ?? const [])
+        ?Attachment.fromJson(r),
+    ],
     createdAt:
         DateTime.tryParse(json['createdAt'] as String? ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),

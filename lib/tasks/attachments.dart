@@ -34,7 +34,11 @@ class AttachmentGrid extends StatelessWidget {
     required this.onAdd,
     required this.onRemove,
     this.editing = false,
+    this.addTooltip = 'Add images or PDFs',
   });
+
+  /// The upload tile's tooltip: what can be added.
+  final String addTooltip;
 
   final List<Attachment> attachments;
 
@@ -44,7 +48,8 @@ class AttachmentGrid extends StatelessWidget {
   /// Where an attachment's copy is on disk.
   final File Function(Attachment) fileOf;
 
-  final VoidCallback onAdd;
+  /// Null for no upload tile (files that can't be changed).
+  final VoidCallback? onAdd;
   final ValueChanged<Attachment> onRemove;
 
   /// Tiles to a row, across the form (the upload tile is one too).
@@ -85,10 +90,11 @@ class AttachmentGrid extends StatelessWidget {
               ),
             ),
           // Last in the grid, the size of a tile.
-          SizedBox.square(
-            dimension: side,
-            child: _UploadArea(onPressed: onAdd),
-          ),
+          if (onAdd case final add?)
+            SizedBox.square(
+              dimension: side,
+              child: _UploadArea(onPressed: add, tooltip: addTooltip),
+            ),
         ],
       );
     },
@@ -98,12 +104,13 @@ class AttachmentGrid extends StatelessWidget {
 /// The upload tile after the attachments: a dashed outline and the
 /// paperclip.
 class _UploadArea extends StatelessWidget {
-  const _UploadArea({required this.onPressed});
+  const _UploadArea({required this.onPressed, required this.tooltip});
   final VoidCallback onPressed;
+  final String tooltip;
 
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: 'Add images or PDFs',
+    message: tooltip,
     waitDuration: const Duration(milliseconds: 600),
     child: CustomPaint(
       foregroundPainter: DashedBorder(context.colors.formBorder),

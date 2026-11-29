@@ -47,7 +47,12 @@ class CompanyPage extends StatefulWidget {
     this.tasks,
     this.projects = const [],
     this.settings,
+    this.resourceFile,
   });
+
+  /// Where a project resource is on disk ([ProjectRepository.resourceFile]),
+  /// for the storage numbers; without it they're left out.
+  final File Function(String name)? resourceFile;
   final AccountService accounts;
 
   /// For the background images in use, in the storage numbers.
@@ -106,6 +111,9 @@ class _CompanyPageState extends State<CompanyPage>
           for (final p in scope.profiles)
             if (scope.imageOf(p) case final file?)
               (StoredKind.profilePhotos, file),
+        if (widget.resourceFile case final fileOf?)
+          for (final p in widget.projects)
+            for (final r in p.resources) (StoredKind.resources, fileOf(r.file)),
         if (widget.settings case final settings?)
           for (final name in settings.backgroundImagesInUse)
             (StoredKind.backgrounds, settings.backgroundFile(name)),

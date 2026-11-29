@@ -389,6 +389,10 @@ class _WorkspaceState extends State<Workspace> {
       for (final t in deleted.where((t) => repo.get(t.id) == null)) {
         t.images.forEach(repo.deleteImage);
       }
+      // Its resources' files, unless it came back.
+      if (widget.projects.get(project.id) == null) {
+        widget.projects.deleteUnusedResources();
+      }
     });
   }
 
@@ -542,6 +546,7 @@ class _WorkspaceState extends State<Workspace> {
                   tasks: widget.tasks,
                   projects: projects,
                   settings: widget.settings,
+                  resourceFile: widget.projects.resourceFile,
                 )
               : showActivity
               ? ActivityPage(

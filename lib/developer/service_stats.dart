@@ -95,8 +95,9 @@ List<StoredObject> orphanFiles(
     );
 
 /// The file keys the records refer to (not deleted ones): tasks' images
-/// and attachments, profile photos, background images (the one showing
-/// and the one last uploaded). Each row is (folder, name).
+/// and attachments, project resources, profile photos, background images
+/// (the one showing and the one last uploaded). Each row is (folder,
+/// name).
 Set<String> referencedKeys(Iterable<List<Object?>> rows) => {
   for (final r in rows)
     if (r[1] case final String name when name.isNotEmpty) '${r[0]}/$name',
@@ -130,6 +131,19 @@ Future<bool> _exists(pg.Connection c, String relation) async =>
     (await c.execute(
       pg.Sql.named('select to_regclass(@r) is not null'),
       parameters: {'r': relation},
+    )).first.first ==
+    true;
+
+/// Whether [table] (in public) has [column]: one added by a migration
+/// that may not be applied yet.
+Future<bool> _hasColumn(pg.Connection c, String table, String column) async =>
+    (await c.execute(
+      pg.Sql.named(
+        'select exists (select 1 from information_schema.columns '
+        "where table_schema = 'public' and table_name = @t "
+        'and column_name = @c)',
+      ),
+      parameters: {'t': table, 'c': column},
     )).first.first ==
     true;
 
@@ -212,8 +226,15 @@ Future<ServiceStats> fetchServiceStats(pg.Connection c) async {
 
   List<StoredObject>? orphans;
   if (await _exists(c, 'storage.objects')) {
+    // Before the project resources migration, projects have none.
+    final projects = await _hasColumn(c, 'projects', 'resources')
+        ? '''select 'projects', r->>'file'
+        from public.projects, jsonb_array_elements(resources) r
+        where deleted_at is null and jsonb_typeof(resources) = 'array'
+      union all'''
+        : '';
     final referenced = referencedKeys(
-      await c.execute(r'''
+      await c.execute('''
       select 'tasks', jsonb_array_elements_text(images)
         from public.tasks where deleted_at is null
           and jsonb_typeof(images) = 'array'
@@ -222,6 +243,7 @@ Future<ServiceStats> fetchServiceStats(pg.Connection c) async {
         from public.tasks, jsonb_array_elements(attachments) a
         where deleted_at is null and jsonb_typeof(attachments) = 'array'
       union all
+      $projects
       select 'profiles', "imageFile" from public.profiles
         where deleted_at is null
       union all

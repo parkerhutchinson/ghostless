@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -323,6 +324,15 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
   }
 
   /// New task, in [status]'s column (the first column by default).
+  /// Asks for files (any kind) and adds them to the project's resources.
+  Future<void> _addResources() async {
+    final files = await openFiles();
+    if (files.isEmpty) return;
+    await widget.projectRepo.addResources(widget.projectId, [
+      for (final f in files) f.path,
+    ]);
+  }
+
   void _create([String? status]) => showTaskEditor(
     context,
     widget.repo,
@@ -587,6 +597,10 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
                           onOpenProject: widget.onOpenProject,
                           onOpenStatus: () =>
                               showStatusDialog(context, project: _project!),
+                          resourceFile: widget.projectRepo.resourceFile,
+                          onAddResources: _addResources,
+                          onRemoveResource: (r) => widget.projectRepo
+                              .removeResource(widget.projectId, r),
                         ),
                       TaskView.board || TaskView.dashboard => TaskBoard(
                         key: ValueKey(widget.projectId),
