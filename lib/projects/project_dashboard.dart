@@ -2,6 +2,7 @@ import '../status/status_dialog.dart';
 import '../status/status_update.dart';
 import '../status/status_updates_scope.dart';
 import '../widgets/watched.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_symbols_icons/symbols.dart';
@@ -31,10 +32,14 @@ const _sectionGap = 16.0;
 
 /// A column tile is never narrower than this; the grid fits as many to a
 /// row as it can.
-const _minColumnTile = 220.0;
+const _minColumnTile = 200.0;
 
-/// The most column tiles to a row, however wide the pane.
-const _maxPerRow = 4;
+/// An Assigned to you tile is never narrower than this.
+const _minAssignedTile = 180.0;
+
+/// The most ring tiles to a row, however wide the pane: two, in the
+/// dashboard's half-width column.
+const _maxPerRow = 2;
 
 /// The dashboard's width at most, centered in the pane: the list view's
 /// ([listMaxWidth], which includes the side padding).
@@ -44,8 +49,9 @@ const _maxWidth = 1250.0 - _pagePadding * 2;
 /// first part of the dashboard's opening animation.
 const dashboardCountUp = Interval(0, 0.6, curve: Curves.easeOutCubic);
 
-/// Below this width, the top tiles stack instead of sitting side by side.
-const _stackBelow = 620.0;
+/// From this width, the overview and the circle charts sit side by side
+/// (half each); narrower, the charts go under the overview.
+const _sideBySideFrom = 760.0;
 
 /// A project's dashboard: what it's about (its description), how many
 /// tasks it has, who they're assigned to, and per column, how many are
@@ -60,7 +66,12 @@ class ProjectDashboard extends StatefulWidget {
     this.projects = const [],
     this.onOpenTask,
     this.onOpenStatus,
+    this.onOpenProject,
   });
+
+  /// Opens a project (one of Assigned to you's, clicked on a personal
+  /// dashboard).
+  final ValueChanged<String>? onOpenProject;
 
   /// Opens the project's status updates, to post a new one.
   final VoidCallback? onOpenStatus;
@@ -147,133 +158,165 @@ class _ProjectDashboardState extends State<ProjectDashboard>
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!personal) ...[
-                _SectionHeader(
-                  'Description',
-                  action: onEdit == null
-                      ? null
-                      : (
-                          icon: Symbols.edit,
-                          tooltip: 'Edit description',
-                          onPressed: onEdit,
-                        ),
-                ),
-                // Half the width each, so the text keeps to a readable
-                // line length: the description, then the project's mark.
-                LayoutBuilder(
-                  builder: (context, constraints) => DashboardCells(
-                    perRow: constraints.maxWidth < _stackBelow ? 1 : 2,
-                    children: [
-                      _DescriptionView(
-                        key: ValueKey(project.description),
-                        markdown: project.description,
-                        onEdit: onEdit,
-                      ),
-                      _MarkTile(project: project),
-                    ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final overview = _overview(personal, stats);
+              final charts = _charts(stats);
+              if (constraints.maxWidth < _sideBySideFrom) {
+                // Narrow: one column, the charts under the overview.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...overview,
+                    const SizedBox(height: _sectionGap),
+                    ...charts,
+                  ],
+                );
+              }
+              // Half each: the overview, then the circle charts.
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: _sectionGap,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: overview,
+                    ),
                   ),
-                ),
-                const SizedBox(height: _sectionGap),
-                // The latest status update, under what it's about.
-                _LatestStatus(
-                  key: ValueKey(project.id),
-                  projectId: project.id,
-                  onOpen: widget.onOpenStatus,
-                ),
-                const SizedBox(height: _sectionGap),
-              ],
-              const _SectionHeader('Overview'),
-              _TopRow(
-                total: TotalTile(
-                  total: stats.total,
-                  done: stats.done,
-                  intro: _rings,
-                ),
-                // A personal project: its owner, instead of who's assigned.
-                people: personal
-                    ? _ProfileTile(profileId: project.ownerId)
-                    : _PeopleTile(stats: stats, intro: _rings),
-              ),
-              const SizedBox(height: _sectionGap),
-              // A personal dashboard: its owner's reminders still to go
-              // off, on any board.
-              if (project.ownerId case final owner?) ...[
-                Builder(
-                  builder: (context) {
-                    final reminders = activeReminders(
-                      tasks,
-                      profileId: owner,
-                      now: DateTime.now(),
-                    );
-                    return Column(
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _SectionHeader('Reminders', count: reminders.length),
-                        DashboardCells(
-                          perRow: 1,
-                          children: [
-                            if (reminders.isEmpty)
-                              const _NoReminders()
-                            else
-                              for (final r in reminders)
-                                _ReminderRow(
-                                  reminder: r,
-                                  project: widget.projects
-                                      .where((p) => p.id == r.task.originId)
-                                      .firstOrNull,
-                                  onOpen: widget.onOpenTask == null
-                                      ? null
-                                      : () => widget.onOpenTask!(
-                                          r.task,
-                                          r.task.originId,
-                                        ),
-                                ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: _sectionGap),
-              ],
-              _SectionHeader(
-                'Completed by column',
-                count: stats.columns.length,
-              ),
-              _ColumnGrid(stats: stats, rings: _rings),
-              // A personal dashboard: its owner's tasks on the shared
-              // boards too.
-              if (project.ownerId case final owner?) ...[
-                const SizedBox(height: _sectionGap),
-                Builder(
-                  builder: (context) {
-                    final elsewhere = assignedElsewhere(
-                      widget.projects,
-                      tasks,
-                      owner,
-                      now: DateTime.now(),
-                    );
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _SectionHeader(
-                          'Assigned to you in other projects',
-                          count: elsewhere.length,
-                        ),
-                        _AssignedGrid(stats: elsewhere, rings: _rings),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ],
+                      children: charts,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
+  }
+
+  /// The overview, one tile under another: the description (with the
+  /// project's mark), the latest status, the total and who's assigned; on
+  /// a personal dashboard the total and its owner, then their reminders
+  /// and their tasks on the shared boards.
+  List<Widget> _overview(bool personal, ProjectStats stats) {
+    final ProjectDashboard(:project, :tasks, :onEdit) = widget;
+    return [
+      _SectionHeader(
+        'Overview',
+        actions: [
+          if (!personal && onEdit != null)
+            (
+              icon: Symbols.edit,
+              tooltip: 'Edit description',
+              onPressed: onEdit,
+            ),
+        ],
+      ),
+      DashboardCells(
+        perRow: 1,
+        children: [
+          if (!personal) ...[
+            _DescriptionView(
+              key: ValueKey(project.description),
+              project: project,
+              onEdit: onEdit,
+            ),
+            _LatestStatus(
+              key: ValueKey(project.id),
+              projectId: project.id,
+              onOpen: widget.onOpenStatus,
+            ),
+          ],
+          TotalTile(total: stats.total, done: stats.done, intro: _rings),
+          // A personal project: its owner, instead of who's assigned.
+          if (personal)
+            _ProfileTile(profileId: project.ownerId)
+          else
+            _PeopleTile(stats: stats, intro: _rings),
+        ],
+      ),
+      // A personal dashboard: its owner's reminders still to go off, on
+      // any board.
+      if (project.ownerId case final owner?) ...[
+        const SizedBox(height: _sectionGap),
+        Builder(
+          builder: (context) {
+            final reminders = activeReminders(
+              tasks,
+              profileId: owner,
+              now: DateTime.now(),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SectionHeader('Reminders', count: reminders.length),
+                DashboardCells(
+                  perRow: 1,
+                  children: [
+                    if (reminders.isEmpty)
+                      const _NoReminders()
+                    else
+                      for (final r in reminders)
+                        _ReminderRow(
+                          reminder: r,
+                          project: widget.projects
+                              .where((p) => p.id == r.task.originId)
+                              .firstOrNull,
+                          onOpen: widget.onOpenTask == null
+                              ? null
+                              : () =>
+                                    widget.onOpenTask!(r.task, r.task.originId),
+                        ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+      // A personal dashboard: its owner's tasks on the shared boards
+      // too.
+      if (project.ownerId case final owner?) ...[
+        const SizedBox(height: _sectionGap),
+        Builder(
+          builder: (context) {
+            final elsewhere = assignedElsewhere(
+              widget.projects,
+              tasks,
+              owner,
+              now: DateTime.now(),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SectionHeader(
+                  'Assigned to you in other projects',
+                  count: elsewhere.length,
+                ),
+                _AssignedGrid(
+                  stats: elsewhere,
+                  rings: _rings,
+                  onOpen: widget.onOpenProject,
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    ];
+  }
+
+  /// The circle charts: each column's tasks done.
+  List<Widget> _charts(ProjectStats stats) {
+    return [
+      _SectionHeader('Completed by column', count: stats.columns.length),
+      _ColumnGrid(stats: stats, rings: _rings),
+    ];
   }
 }
 
@@ -281,10 +324,10 @@ class _ProjectDashboardState extends State<ProjectDashboard>
 /// [ColumnHeader]): on frosted glass with a line under it, the title, an
 /// optional count beside it and an optional button at the right.
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader(this.title, {this.count, this.action});
+  const _SectionHeader(this.title, {this.count, this.actions = const []});
   final String title;
   final int? count;
-  final ({IconData icon, String tooltip, VoidCallback onPressed})? action;
+  final List<({IconData icon, String tooltip, VoidCallback onPressed})> actions;
 
   @override
   Widget build(BuildContext context) => ListHeading(
@@ -292,7 +335,7 @@ class _SectionHeader extends StatelessWidget {
     title,
     count: count,
     actions: [
-      if (action case final a?)
+      for (final a in actions)
         IconButton(
           tooltip: a.tooltip,
           iconSize: 17,
@@ -350,9 +393,19 @@ class DashboardCells extends StatelessWidget {
     super.key,
     required this.perRow,
     required this.children,
+    this.flex,
+    this.topLine = true,
   });
   final int perRow;
+
+  /// The first row draws the top edge; off when the cells carry on right
+  /// under another group's (whose bottom edges are the line between).
+  final bool topLine;
   final List<Widget> children;
+
+  /// How wide each cell of a row is, relative to the others (by its place
+  /// in the row); the same for all when null.
+  final List<int>? flex;
 
   @override
   Widget build(BuildContext context) {
@@ -369,11 +422,16 @@ class DashboardCells extends StatelessWidget {
                 children: [
                   for (var i = start; i < start + perRow; i++)
                     Expanded(
+                      flex: switch (flex) {
+                        final f? when perRow > 1 && i - start < f.length =>
+                          f[i - start],
+                        _ => 1,
+                      },
                       child: i >= children.length
                           ? const SizedBox()
                           // The first row's cells draw the top edge, so
                           // it runs only as far as they do.
-                          : start == 0
+                          : start == 0 && topLine
                           ? DecoratedBox(
                               // Over the tile's fill, not under it.
                               position: DecorationPosition.foreground,
@@ -388,26 +446,6 @@ class DashboardCells extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// The total and the people side by side (as tall as each other), or
-/// stacked when the pane is narrow.
-class _TopRow extends StatelessWidget {
-  const _TopRow({required this.total, this.people});
-  final Widget total;
-  final Widget? people;
-
-  @override
-  Widget build(BuildContext context) {
-    final people = this.people;
-    if (people == null) return DashboardCells(perRow: 1, children: [total]);
-    return LayoutBuilder(
-      builder: (context, constraints) => DashboardCells(
-        perRow: constraints.maxWidth < _stackBelow ? 1 : 2,
-        children: [total, people],
       ),
     );
   }
@@ -658,50 +696,60 @@ class _ProfileTile extends StatelessWidget {
     final scope = ProfilesScope.maybeOf(context);
     final profile = scope?.find(profileId);
     if (profile == null) return const DashboardTile(child: SizedBox.shrink());
+    // The description's padding, inside each column.
+    const inside = EdgeInsets.all(20);
     return DashboardTile(
-      padding: const EdgeInsets.all(20),
-      // The avatar centered in the tile's height (which is the total's,
-      // beside it); the name at the top, level with "Total tasks".
+      padding: EdgeInsets.zero,
+      // Two columns, a line between: the avatar centered in its own, then
+      // the name and the rest.
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 24,
         children: [
-          Center(
-            child: ProfileAvatar(
-              profile: profile,
-              image: scope!.imageOf(profile),
-              size: 128,
+          Container(
+            padding: inside,
+            decoration: BoxDecoration(
+              border: Border(right: BorderSide(color: colors.cardBorder)),
+            ),
+            child: Center(
+              child: ProfileAvatar(
+                profile: profile,
+                image: scope!.imageOf(profile),
+                size: 128,
+              ),
             ),
           ),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Text(
-                  profile.displayName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 22,
-                    // Snug when a long name wraps to a second line.
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: colors.text,
+            child: Padding(
+              padding: inside,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text(
+                    profile.displayName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 22,
+                      // Snug when a long name wraps to a second line.
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: colors.text,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 28,
-                  runSpacing: 8,
-                  children: [
-                    _ProfileField('Job title', profile.jobTitle),
-                    _ProfileField('Department', profile.department),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                _ProfileField('About', profile.description, maxLines: 3),
-              ],
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 28,
+                    runSpacing: 8,
+                    children: [
+                      _ProfileField('Job title', profile.jobTitle),
+                      _ProfileField('Department', profile.department),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  _ProfileField('About', profile.description, maxLines: 3),
+                ],
+              ),
             ),
           ),
         ],
@@ -883,7 +931,12 @@ class _RingTile extends StatelessWidget {
     required this.rings,
     required this.index,
     this.footer,
+    this.onTap,
   });
+
+  /// Opens what it's about when clicked, with a hover like the reminder
+  /// rows'; null for none.
+  final VoidCallback? onTap;
 
   /// Shown at the top; [name] is what it's read out as.
   final Widget title;
@@ -920,11 +973,13 @@ class _RingTile extends StatelessWidget {
     final colors = context.colors;
     final accent = Theme.of(context).colorScheme.primary;
     final empty = total == 0;
-    return DashboardTile(
-      padding: const EdgeInsets.all(16),
+    final tile = DashboardTile(
+      padding: const EdgeInsets.all(12),
+      // Transparent over the ink when clickable, so the hover shows.
+      fill: onTap == null ? null : Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 14,
+        spacing: 10,
         children: [
           title,
           Center(
@@ -940,8 +995,9 @@ class _RingTile extends StatelessWidget {
                   animation: rings,
                   builder: (context, _) {
                     final fraction = target * _progress(rings.value);
+                    // Two to a row in the dashboard's right column.
                     return SizedBox.square(
-                      dimension: 160,
+                      dimension: 140,
                       child: CustomPaint(
                         painter: _RingPainter(
                           fraction: fraction,
@@ -952,9 +1008,9 @@ class _RingTile extends StatelessWidget {
                           child: Text(
                             empty ? '–' : '${(fraction * 100).round()}%',
                             style: TextStyle(
-                              fontSize: 28,
+                              fontSize: 24,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: -0.8,
+                              letterSpacing: -0.6,
                               color: empty ? colors.mutedText : colors.text,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -971,7 +1027,7 @@ class _RingTile extends StatelessWidget {
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 14,
+            spacing: 10,
             children: [
               _Legend(color: accent, label: 'Done', count: done),
               _Legend(color: colors.divider, label: 'Open', count: _open),
@@ -979,6 +1035,18 @@ class _RingTile extends StatelessWidget {
           ),
           ?footer,
         ],
+      ),
+    );
+    if (onTap == null) return tile;
+    return Material(
+      color: colors.card,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: colors.rowHover,
+        // The pointing hand, as on everything clickable.
+        mouseCursor: SystemMouseCursors.click,
+        splashFactory: NoSplash.splashFactory,
+        child: tile,
       ),
     );
   }
@@ -1013,9 +1081,12 @@ class _TileTitle extends StatelessWidget {
 
 /// On a personal dashboard: per shared project, the owner's tasks there.
 class _AssignedGrid extends StatelessWidget {
-  const _AssignedGrid({required this.stats, required this.rings});
+  const _AssignedGrid({required this.stats, required this.rings, this.onOpen});
   final List<AssignedStats> stats;
   final Animation<double> rings;
+
+  /// Opens a tile's project (by id) when it's clicked.
+  final ValueChanged<String>? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -1035,13 +1106,13 @@ class _AssignedGrid extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) => DashboardCells(
-        perRow: (constraints.maxWidth / _minColumnTile).floor().clamp(
-          1,
-          _maxPerRow,
-        ),
+        // Three to a row in the left column (narrower tiles than the
+        // columns' rings beside it).
+        perRow: (constraints.maxWidth / _minAssignedTile).floor().clamp(1, 3),
         children: [
           for (final (i, a) in stats.indexed)
             _RingTile(
+              onTap: onOpen == null ? null : () => onOpen!(a.project.id),
               title: _TileTitle(
                 a.project.name,
                 leading: ProjectIcon(project: a.project, size: 16),
@@ -1107,7 +1178,7 @@ class _RingPainter extends CustomPainter {
   final Color open;
 
   /// The ring's thickness (and the total's bar's).
-  static const stroke = 18.0;
+  static const stroke = 15.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1132,9 +1203,9 @@ class _RingPainter extends CustomPainter {
       old.fraction != fraction || old.done != done || old.open != open;
 }
 
-/// A shared project's latest status update, at the top of its dashboard:
-/// under a Status heading (with how many there are, and a button to post
-/// one), the update in a tile; a note and a button when there's none.
+/// A shared project's latest status update, in the dashboard's top
+/// block beside the description: the update (clicking it opens the
+/// updates), or a note and a button when there's none.
 class _LatestStatus extends StatelessWidget {
   const _LatestStatus({super.key, required this.projectId, this.onOpen});
   final String projectId;
@@ -1143,103 +1214,79 @@ class _LatestStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = StatusUpdatesScope.maybeOf(context);
-    if (scope == null) return const SizedBox.shrink();
+    if (scope == null) return const DashboardTile(child: SizedBox.shrink());
     return Watched<List<StatusUpdate>>(
       watch: () => scope.repo.watch(projectId),
       current: () => scope.repo.forProject(projectId),
       builder: (context, updates) {
         final latest = updates.firstOrNull;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _SectionHeader(
-              'Status',
-              count: updates.isEmpty ? null : updates.length,
-              action: onOpen == null
-                  ? null
-                  : (
-                      icon: Symbols.edit_note,
-                      tooltip: 'Status updates',
-                      onPressed: onOpen!,
-                    ),
+        if (latest != null) {
+          return MouseRegion(
+            cursor: onOpen == null
+                ? MouseCursor.defer
+                : SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: onOpen,
+              child: DashboardTile(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 20,
+                ),
+                child: StatusUpdateView(update: latest),
+              ),
             ),
-            DashboardCells(
-              perRow: 1,
-              children: [
-                if (latest != null)
-                  MouseRegion(
-                    cursor: onOpen == null
-                        ? MouseCursor.defer
-                        : SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: onOpen,
-                      child: DashboardTile(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 18,
-                        ),
-                        child: StatusUpdateView(update: latest),
-                      ),
-                    ),
-                  )
-                else
-                  DashboardTile(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'No status updates yet.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: context.colors.mutedText,
-                            ),
-                          ),
-                        ),
-                        if (onOpen case final open?)
-                          TextButton(
-                            onPressed: open,
-                            child: const Text('Post an update'),
-                          ),
-                      ],
-                    ),
+          );
+        }
+        return DashboardTile(
+          padding: const EdgeInsets.fromLTRB(16, 20, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'No status updates yet.',
+                style: TextStyle(fontSize: 13, color: context.colors.mutedText),
+              ),
+              const Spacer(),
+              if (onOpen case final open?)
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: TextButton(
+                    onPressed: open,
+                    child: const Text('Post an update'),
                   ),
-              ],
-            ),
-          ],
+                ),
+            ],
+          ),
         );
       },
     );
   }
 }
 
-/// The project's logo, or without one its color as a square, centered in
-/// a tile beside the description.
-class _MarkTile extends StatelessWidget {
-  const _MarkTile({required this.project});
+/// The project's logo, or without one its color as a square: small, no
+/// tile of its own, at the right of the description.
+class _Mark extends StatelessWidget {
+  const _Mark({required this.project});
   final Project project;
 
-  static const _size = 120.0;
+  static const _size = 60.0;
 
   @override
-  Widget build(BuildContext context) => DashboardTile(
-    padding: const EdgeInsets.all(24),
-    child: Center(
-      child: switch (project.logo) {
-        final logo? => LogoImage(logo: logo, size: _size),
-        null => ProjectIcon.of(color: project.color, size: _size),
-      },
-    ),
-  );
+  Widget build(BuildContext context) => switch (project.logo) {
+    final logo? => LogoImage(logo: logo, size: _size),
+    null => ProjectIcon.of(color: project.color, size: _size),
+  };
 }
 
 /// The project's description, as written in the project dialog: drawn
 /// with the editor's own formatting (headings, lists, bold…), read only.
 /// Selectable, to copy from. Rebuilt (by key) when it changes.
 class _DescriptionView extends StatefulWidget {
-  const _DescriptionView({super.key, required this.markdown, this.onEdit});
-  final String markdown;
+  const _DescriptionView({super.key, required this.project, this.onEdit});
+  final Project project;
   final VoidCallback? onEdit;
+
+  String get markdown => project.description;
 
   @override
   State<_DescriptionView> createState() => _DescriptionViewState();
@@ -1254,13 +1301,26 @@ class _DescriptionViewState extends State<_DescriptionView> {
       // button in the bottom-right corner.
       return DashboardTile(
         // The note where the text starts when there is one (20 down).
-        padding: const EdgeInsets.fromLTRB(16, 20, 12, 12),
+        padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'No description yet.',
-              style: TextStyle(fontSize: 13, color: colors.mutedText),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    'No description yet.',
+                    style: TextStyle(fontSize: 13, color: colors.mutedText),
+                  ),
+                ),
+                Padding(
+                  // Level with the mark beside written text (20 down,
+                  // 16 in).
+                  padding: const EdgeInsets.only(right: 4),
+                  child: _Mark(project: widget.project),
+                ),
+              ],
             ),
             const Spacer(),
             if (widget.onEdit case final onEdit?)
@@ -1276,10 +1336,17 @@ class _DescriptionViewState extends State<_DescriptionView> {
       );
     }
     return DashboardTile(
-      // Roomy above and below (more than the sides).
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      // Read only; its links open.
-      child: RichTextView(markdown: widget.markdown),
+      // The same all round.
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          // Read only; its links open.
+          Expanded(child: RichTextView(markdown: widget.markdown)),
+          _Mark(project: widget.project),
+        ],
+      ),
     );
   }
 }
@@ -1304,6 +1371,8 @@ class _ReminderRow extends StatelessWidget {
       child: InkWell(
         onTap: onOpen,
         hoverColor: colors.rowHover,
+        // The pointing hand, as on everything clickable.
+        mouseCursor: SystemMouseCursors.click,
         splashFactory: NoSplash.splashFactory,
         child: DashboardTile(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

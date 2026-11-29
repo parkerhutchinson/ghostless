@@ -565,6 +565,7 @@ class _WorkspaceState extends State<Workspace> {
                   projectRepo: widget.projects,
                   openRequest: _openRequest,
                   onOpenTask: _openTask,
+                  onOpenProject: _select,
                   onTaskOpened: () => _openRequest = null,
                   newTaskRequest: _newTaskRequest,
                   onNewTaskOpened: () => _newTaskRequest = null,

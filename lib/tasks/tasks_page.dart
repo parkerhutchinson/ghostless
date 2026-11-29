@@ -53,6 +53,7 @@ class TasksPage extends StatefulWidget {
     required this.projectRepo,
     this.openRequest,
     this.onOpenTask,
+    this.onOpenProject,
     this.onTaskOpened,
     this.newTaskRequest,
     this.onNewTaskOpened,
@@ -90,6 +91,9 @@ class TasksPage extends StatefulWidget {
   /// the dashboard.
   final void Function(Task task, String projectId)? onOpenTask;
   final VoidCallback? onTaskOpened;
+
+  /// Opens another project (by id): one clicked on the dashboard.
+  final ValueChanged<String>? onOpenProject;
 
   /// A new task to start as soon as the page shows (File › New Task);
   /// [onNewTaskOpened] is called once it has been. A new number each time.
@@ -580,6 +584,7 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
                           entrance: _boardFade,
                           projects: widget.projects,
                           onOpenTask: widget.onOpenTask,
+                          onOpenProject: widget.onOpenProject,
                           onOpenStatus: () =>
                               showStatusDialog(context, project: _project!),
                         ),

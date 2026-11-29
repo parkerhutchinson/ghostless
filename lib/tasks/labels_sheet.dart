@@ -279,7 +279,8 @@ class _LabelRowState extends State<_LabelRow> {
     final color = labelPalette[draft.color];
     // The color and the name are one control: the swatch (rounded on
     // the left) and the field (rounded on the right) share a border line.
-    const height = 32.0;
+    // The app's field height, and the Delete button's: the row lines up.
+    const height = formFieldHeight;
     const left = BorderRadius.horizontal(left: Radius.circular(4));
     const right = OutlineInputBorder(
       borderRadius: BorderRadius.horizontal(right: Radius.circular(4)),
@@ -372,6 +373,11 @@ class _LabelRowState extends State<_LabelRow> {
         IconButton(
           tooltip: 'Delete label',
           iconSize: 18,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(
+            width: height,
+            height: height,
+          ),
           onPressed: () {
             draft.deleted = true;
             widget.onChanged();
