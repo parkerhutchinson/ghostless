@@ -1070,9 +1070,23 @@ class _RichTextEditorState extends State<RichTextEditor> {
 /// the editor draws it: a project's description, a comment. Selectable,
 /// to copy from; clicking a link opens it.
 class RichTextView extends StatefulWidget {
-  const RichTextView({super.key, required this.markdown, this.fontSize = 13});
+  const RichTextView({
+    super.key,
+    required this.markdown,
+    this.fontSize = 13,
+    this.selectable = true,
+    this.maxLines,
+  });
   final String markdown;
   final double fontSize;
+
+  /// At most this many lines, the last cut off with an ellipsis; only
+  /// when not [selectable] (a tile that opens the whole of it).
+  final int? maxLines;
+
+  /// False for text that can't be selected (nor its links clicked): the
+  /// pointer goes through to what's under it, a tile that opens on click.
+  final bool selectable;
 
   @override
   State<RichTextView> createState() => _RichTextViewState();
@@ -1104,19 +1118,178 @@ class _RichTextViewState extends State<RichTextView> {
   }
 
   @override
-  Widget build(BuildContext context) => CodeBlockBackdrop(
-    controller: _c,
-    child: TextField(
-      controller: _c,
-      readOnly: true,
-      maxLines: null,
-      // Never scrolls (or bounces) on its own: a swipe scrolls the page.
-      scrollPhysics: const NeverScrollableScrollPhysics(),
-      style: TextStyle(fontSize: widget.fontSize, color: context.colors.text),
-      decoration: const InputDecoration.collapsed(hintText: null),
-      onTap: _tapped,
-    ),
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: widget.fontSize,
+      color: context.colors.text,
+    );
+    if (!widget.selectable && widget.maxLines != null) {
+      // Drawn as plain text, which can stop after a line (a text field
+      // can't), with the editor's own styling.
+      return _ClampedText(
+        text: _c.buildTextSpan(
+          context: context,
+          style: style,
+          withComposing: false,
+        ),
+        more: TextSpan(
+          text: '…',
+          style: style.copyWith(
+            color: context.colors.mutedText,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        maxLines: widget.maxLines!,
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+    }
+    return IgnorePointer(
+      ignoring: !widget.selectable,
+      child: CodeBlockBackdrop(
+        controller: _c,
+        child: TextField(
+          controller: _c,
+          readOnly: true,
+          maxLines: null,
+          // Never scrolls (or bounces) on its own: a swipe scrolls the page.
+          scrollPhysics: const NeverScrollableScrollPhysics(),
+          style: style,
+          decoration: const InputDecoration.collapsed(hintText: null),
+          onTap: _tapped,
+        ),
+      ),
+    );
+  }
+}
+
+/// [text] cut off after [maxLines], the last line ending in "…"; when
+/// there's more, a line of [more] (another "…") under it, so it's plain
+/// the rest isn't shown. Measured without a [LayoutBuilder], so it sits
+/// in rows that size to their content ([IntrinsicHeight]).
+class _ClampedText extends LeafRenderObjectWidget {
+  const _ClampedText({
+    required this.text,
+    required this.more,
+    required this.maxLines,
+    required this.textScaler,
+  });
+  final InlineSpan text;
+  final TextSpan more;
+  final int maxLines;
+  final TextScaler textScaler;
+
+  @override
+  _RenderClampedText createRenderObject(BuildContext context) =>
+      _RenderClampedText(text, more, maxLines, textScaler);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderClampedText r) => r
+    ..text = text
+    ..more = more
+    ..maxLines = maxLines
+    ..textScaler = textScaler;
+}
+
+class _RenderClampedText extends RenderBox {
+  _RenderClampedText(
+    InlineSpan text,
+    TextSpan more,
+    int maxLines,
+    TextScaler textScaler,
+  ) : _text = TextPainter(
+        text: text,
+        maxLines: maxLines,
+        ellipsis: '…',
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      ),
+      _more = TextPainter(
+        text: more,
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      );
+
+  final TextPainter _text, _more;
+
+  set text(InlineSpan value) {
+    if (_text.text == value) return;
+    _text.text = value;
+    markNeedsLayout();
+  }
+
+  set more(TextSpan value) {
+    if (_more.text == value) return;
+    _more.text = value;
+    markNeedsLayout();
+  }
+
+  set maxLines(int value) {
+    if (_text.maxLines == value) return;
+    _text.maxLines = value;
+    markNeedsLayout();
+  }
+
+  set textScaler(TextScaler value) {
+    if (_text.textScaler == value) return;
+    _text.textScaler = value;
+    _more.textScaler = value;
+    markNeedsLayout();
+  }
+
+  /// Laid out at [width]: its height, with the "…" line when cut off.
+  double _layout(double width) {
+    _text.layout(maxWidth: width);
+    if (!_text.didExceedMaxLines) return _text.height;
+    _more.layout(maxWidth: width);
+    return _text.height + _more.height;
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    _text.layout();
+    return _text.minIntrinsicWidth;
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    _text.layout();
+    return _text.maxIntrinsicWidth;
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _layout(width);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _layout(width);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.constrain(
+    Size(constraints.maxWidth, _layout(constraints.maxWidth)),
   );
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(
+      Size(constraints.maxWidth, _layout(constraints.maxWidth)),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // Measuring at another width (intrinsics) may have come since.
+    _layout(size.width);
+    _text.paint(context.canvas, offset);
+    if (_text.didExceedMaxLines) {
+      _more.paint(context.canvas, offset + Offset(0, _text.height));
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _more.dispose();
+    super.dispose();
+  }
 }
 
 /// Opens [url] in the browser (or whatever handles it).

@@ -777,6 +777,27 @@ class _CardListState extends State<_CardList> {
   bool _remeasured = false;
   Timer? _measureTimer;
 
+  /// Measuring waited for an open task's form to close.
+  bool _measuringPaused = false;
+  Timer? _resumeTimer;
+
+  /// The card built for each task last time, with the task it was built
+  /// for. The column rebuilds itself every frame while it measures cards
+  /// (and when it scrolls a band); cards already built are reused as they
+  /// are (the same widget, so Flutter skips them) instead of all being
+  /// built again each frame. Dropped when the board passes new tasks or a
+  /// new [_CardList.slot] (anything that changes a card).
+  final _built = <String, (Task, Widget)>{};
+
+  Widget _slotFor(Task task) {
+    if (_built[task.id] case (final t, final w) when identical(t, task)) {
+      return w;
+    }
+    final w = widget.slot(task);
+    _built[task.id] = (task, w);
+    return w;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -802,6 +823,14 @@ class _CardListState extends State<_CardList> {
   void _onOpenTask() {
     _revealTimer?.cancel();
     final id = widget.openTask?.value;
+    // The form closed: measuring carries on (it waits while one is
+    // open), once it has finished sliding out.
+    if (id == null && _measuringPaused) {
+      _resumeTimer?.cancel();
+      _resumeTimer = Timer(_afterFormOpens, () {
+        if (mounted && widget.openTask?.value == null) setState(() {});
+      });
+    }
     if (id == null || !widget.tasks.any((t) => t.id == id)) return;
     _revealTimer = Timer(_afterFormOpens, () {
       if (mounted && widget.openTask?.value == id) _reveal();
@@ -820,6 +849,8 @@ class _CardListState extends State<_CardList> {
   @override
   void didUpdateWidget(_CardList old) {
     super.didUpdateWidget(old);
+    // Built from the board afresh: its cards may have changed.
+    _built.clear();
     if (old.controller != widget.controller) {
       old.controller.removeListener(_scrolled);
       widget.controller.addListener(_scrolled);
@@ -836,6 +867,7 @@ class _CardListState extends State<_CardList> {
     widget.openTask?.removeListener(_onOpenTask);
     _revealTimer?.cancel();
     _measureTimer?.cancel();
+    _resumeTimer?.cancel();
     super.dispose();
   }
 
@@ -955,13 +987,18 @@ class _CardListState extends State<_CardList> {
     var batch = 0;
     // Measuring cards out of view: not while the board fades in, and a
     // few a frame for the whole board (not per column).
-    final measuring = _measureTimer?.isActive != true;
+    // Nor while a task's form is open (or sliding in or out): measuring
+    // costs frames the form's animation needs.
+    _measuringPaused =
+        widget.openTask?.value != null || (_resumeTimer?.isActive ?? false);
+    final measuring = _measureTimer?.isActive != true && !_measuringPaused;
     var waiting = false, starved = false;
     // Cards not built stand in as empty space: each run of them one box
     // (their heights added up), not a box each. A big column is then a
     // few dozen widgets, not thousands, so rebuilding it (every frame
     // while cards are measured after opening) stays cheap.
     final children = <Widget>[];
+    final shown = <String>{};
     var gap = 0.0;
     void endGap() {
       if (gap > 0) children.add(SizedBox(height: gap));
@@ -993,16 +1030,19 @@ class _CardListState extends State<_CardList> {
         continue;
       }
       endGap();
+      shown.add(task.id);
       children.add(
         _Measured(
           key: ValueKey(task.id),
           onHeight: (h) => _measured(task.id, h),
           // Its own layer, so a card changing (hover) repaints only it.
-          child: RepaintBoundary(child: widget.slot(task)),
+          child: RepaintBoundary(child: _slotFor(task)),
         ),
       );
     }
     endGap();
+    // Only what's built now is kept (not every card measured so far).
+    _built.removeWhere((id, _) => !shown.contains(id));
     // Out of this frame's measuring: again next frame.
     if (starved && !waiting) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

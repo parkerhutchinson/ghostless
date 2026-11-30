@@ -302,7 +302,12 @@ class TaskRow extends StatefulWidget {
     this.onToggleExpanded,
     this.onAssign,
     this.showAssignee = true,
+    this.removeLabel = 'Remove from this project',
   });
+
+  /// The ⋯ menu's name for [onRemoveFromProject] ("Remove from Focus" on
+  /// the Focus view's list).
+  final String removeLabel;
 
   /// Assigns the task to a profile (null: nobody), from the Assignee cell.
   final ValueChanged<String?>? onAssign;
@@ -487,6 +492,7 @@ class _TaskRowState extends State<TaskRow> {
                               onDuplicate: widget.onDuplicate,
                               onDelete: widget.onDelete,
                               onRemoveFromProject: widget.onRemoveFromProject,
+                              removeLabel: widget.removeLabel,
                               shared: widget.multiHomes.isNotEmpty,
                               onOpenChanged: (open) =>
                                   setState(() => _menuOpen = open),
@@ -514,7 +520,9 @@ class _CardMenu extends StatelessWidget {
     required this.onRemoveFromProject,
     required this.shared,
     required this.onOpenChanged,
+    this.removeLabel = 'Remove from this project',
   });
+  final String removeLabel;
   final VoidCallback? onDuplicate;
   final VoidCallback? onDelete;
   final VoidCallback? onRemoveFromProject;
@@ -557,11 +565,11 @@ class _CardMenu extends StatelessWidget {
           PopupMenuItem(
             value: remove,
             height: 36,
-            child: const Row(
+            child: Row(
               spacing: 10,
               children: [
-                Icon(Symbols.remove_circle, size: 18),
-                Text('Remove from this project'),
+                const Icon(Symbols.remove_circle, size: 18),
+                Text(removeLabel),
               ],
             ),
           ),

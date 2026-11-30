@@ -757,8 +757,17 @@ class StatusUpdateView extends StatelessWidget {
     this.fontSize = 13,
     this.showBody = true,
     this.dot = true,
+    this.selectable = true,
+    this.maxLines,
   });
+
+  /// What they wrote, cut off after this many lines
+  /// ([RichTextView.maxLines]).
+  final int? maxLines;
   final StatusUpdate update;
+
+  /// False when its text can't be selected ([RichTextView.selectable]).
+  final bool selectable;
   final double fontSize;
 
   /// False without the status's dot ([StatusLabel.dot]).
@@ -813,7 +822,12 @@ class StatusUpdateView extends StatelessWidget {
           ],
         ),
         if (showBody && update.body.trim().isNotEmpty)
-          RichTextView(markdown: update.body, fontSize: fontSize),
+          RichTextView(
+            markdown: update.body,
+            fontSize: fontSize,
+            selectable: selectable,
+            maxLines: maxLines,
+          ),
       ],
     );
   }

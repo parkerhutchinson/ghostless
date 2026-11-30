@@ -1398,7 +1398,7 @@ class _TaskListState extends State<_TaskList> {
             ],
           ),
           if (expanded)
-            _SubtaskList(
+            SubtaskList(
               task: task,
               onToggle: (id) => widget.onToggleSubtask(task.id, id),
               onMove: (id, index) => widget.onMoveSubtask(task.id, id, index),
@@ -1443,10 +1443,11 @@ Border _sliceBorder(Color color, {required bool top, required bool bottom}) {
 }
 
 /// An expanded row's subtasks, nested under it as a tree from its
-/// checkbox. Drag one up or down to rearrange them (the list view is the
-/// only place besides the form where they can be).
-class _SubtaskList extends StatelessWidget {
-  const _SubtaskList({
+/// checkbox. Drag one up or down to rearrange them. In the list view and
+/// the Focus view's list.
+class SubtaskList extends StatelessWidget {
+  const SubtaskList({
+    super.key,
     required this.task,
     required this.onToggle,
     required this.onMove,

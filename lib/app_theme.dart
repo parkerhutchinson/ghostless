@@ -242,7 +242,15 @@ ThemeData buildAppTheme({
     ),
   );
   const shape = WidgetStatePropertyAll<OutlinedBorder>(formShape);
-  const style = ButtonStyle(shape: shape);
+  // Flat: Material lifts filled buttons on hover (a shadow under them,
+  // like a bottom border); none here, in any state.
+  // No ripple either: a click never splashes (see CLAUDE.md).
+  const style = ButtonStyle(
+    shape: shape,
+    elevation: WidgetStatePropertyAll(0),
+    shadowColor: WidgetStatePropertyAll(Colors.transparent),
+    splashFactory: NoSplash.splashFactory,
+  );
   // One light weight (400) for all text, as on the labels: Material's
   // defaults make titles, buttons and menu items medium or bold. Only
   // headings set a heavier weight themselves.
@@ -267,6 +275,9 @@ ThemeData buildAppTheme({
   );
   return theme.copyWith(
     textTheme: textTheme,
+    // No ripple anywhere a click lands (InkWells, menu items, chips):
+    // hover and press shades only.
+    splashFactory: NoSplash.splashFactory,
     // Text buttons have no fill, so the dark accent would be unreadable as
     // their text; they use the text color.
     textButtonTheme: TextButtonThemeData(

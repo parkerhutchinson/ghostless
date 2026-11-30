@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_theme.dart';
 import '../profiles/profile.dart';
 import '../profiles/profile_avatar.dart';
+import '../comments/comments_scope.dart';
 import '../comments/task_comments.dart' show commentTime;
 import '../profiles/profiles_scope.dart';
 import '../reminders/reminders.dart';
@@ -192,19 +193,21 @@ class _ProjectDashboardState extends State<ProjectDashboard>
                   ],
                 );
               }
-              // Half each: the overview and the circle charts, then the
-              // totals.
+              // The overview and the circle charts a little wider (57.75%),
+              // then the totals.
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: _sectionGap,
                 children: [
                   Expanded(
+                    flex: 231,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: overview,
                     ),
                   ),
                   Expanded(
+                    flex: 169,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: charts,
@@ -498,6 +501,33 @@ class DashboardCells extends StatelessWidget {
   }
 }
 
+/// A progress bar, as on the dashboard's total: square, as thick as the
+/// rings, the divider shade filled from the left in the accent up to
+/// [fraction] (0 to 1).
+class DashboardBar extends StatelessWidget {
+  const DashboardBar({super.key, required this.fraction, this.track});
+  final double fraction;
+
+  /// The unfilled part's color: the divider shade unless given.
+  final Color? track;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: _RingPainter.stroke,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: track ?? context.colors.divider),
+        FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: fraction.clamp(0.0, 1.0),
+          child: ColoredBox(color: Theme.of(context).colorScheme.primary),
+        ),
+      ],
+    ),
+  );
+}
+
 /// The big number: every task on the board, with how many are done.
 class TotalTile extends StatelessWidget {
   const TotalTile({
@@ -518,7 +548,6 @@ class TotalTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final accent = Theme.of(context).colorScheme.primary;
     final fraction = total == 0 ? 0.0 : done / total;
     // A change later on (a task done) slides the bar to its new length.
     return TweenAnimationBuilder<double>(
@@ -545,20 +574,7 @@ class TotalTile extends StatelessWidget {
                   children: [
                     const SizedBox(height: 12),
                     // Done out of all, as a bar as thick as the rings.
-                    SizedBox(
-                      height: _RingPainter.stroke,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ColoredBox(color: colors.divider),
-                          FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: bar,
-                            child: ColoredBox(color: accent),
-                          ),
-                        ],
-                      ),
-                    ),
+                    DashboardBar(fraction: bar),
                     const SizedBox(height: 8),
                     Text(
                       // The final numbers from the start: only the big
@@ -1268,18 +1284,43 @@ class _LatestStatus extends StatelessWidget {
       builder: (context, updates) {
         final latest = updates.firstOrNull;
         if (latest != null) {
-          return MouseRegion(
-            cursor: onOpen == null
-                ? MouseCursor.defer
-                : SystemMouseCursors.click,
-            child: GestureDetector(
+          // Highlighted on hover, like the reminder rows; opens the
+          // status updates.
+          return Material(
+            color: context.colors.card,
+            child: InkWell(
               onTap: onOpen,
+              hoverColor: context.colors.rowHover,
+              mouseCursor: onOpen == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.click,
+              splashFactory: NoSplash.splashFactory,
               child: DashboardTile(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 20,
                 ),
-                child: StatusUpdateView(update: latest),
+                // Transparent over the ink, so the hover shows.
+                fill: Colors.transparent,
+                child: Stack(
+                  children: [
+                    StatusUpdateView(
+                      update: latest,
+                      selectable: false,
+                      // The rest is in the status updates, on click.
+                      maxLines: 12,
+                    ),
+                    // Its comments, in the top-right corner, level with
+                    // the status.
+                    Positioned(
+                      top: 1,
+                      right: 0,
+                      child: _CommentCount(
+                        count: CommentsScope.countOf(context, latest.id),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -1316,7 +1357,7 @@ class _Mark extends StatelessWidget {
   const _Mark({required this.project});
   final Project project;
 
-  static const _size = 90.0;
+  static const _size = 120.0;
 
   @override
   Widget build(BuildContext context) => switch (project.logo) {
@@ -1750,6 +1791,29 @@ class _ResourcesState extends State<_Resources> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// How many comments a status update has: the speech bubble and the
+/// number, as on task cards.
+class _CommentCount extends StatelessWidget {
+  const _CommentCount({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colors.text;
+    return Tooltip(
+      message: '$count comment${count == 1 ? '' : 's'}',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          Icon(Symbols.chat_bubble, size: 14, color: color),
+          Text('$count', style: TextStyle(fontSize: 12.5, color: color)),
+        ],
+      ),
     );
   }
 }

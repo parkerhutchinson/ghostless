@@ -2,6 +2,16 @@
 
 ## Design rules
 
+### No ripples, ever
+
+Clicking a button (or any clickable row, tile, chip or menu item) never
+plays Material's ripple or splash animation. Hover and press shades
+only. This is set once in `buildAppTheme()` (`splashFactory:
+NoSplash.splashFactory` on the theme and on the shared button style),
+so every button gets it without being asked. Never set another
+`splashFactory` (`InkRipple`, `InkSparkle`), and don't add per-widget
+workarounds: rely on the theme.
+
 ### Rounded corners: one radius everywhere
 
 Every rounded corner in the app uses the same radius: **4px**, defined once as
@@ -238,6 +248,13 @@ touching boards, lists, the sidebar, dialogs or animations.
   one spacer per run (heights added up), not a widget each, and work
   done in the background (measuring cards) waits until the board has
   faded in and is capped per frame for the whole board.
+- **A list that rebuilds itself reuses what it built.** A column that
+  rebuilds itself every frame (measuring, scrolling a band) hands back
+  the same card widgets for unchanged tasks (`_CardList._slotFor`), so
+  only new cards build; rebuilding every visible card each frame made
+  big boards' first seconds 35-45ms a frame. Background work (measuring)
+  also pauses while a task's form is open or sliding, and picks up once
+  it's closed.
 - **Decoding is shared.** `LocalStore.all` returns the same
   unmodifiable map until the collection changes, and repositories
   decode it once per change (`TaskRepository._visible`,

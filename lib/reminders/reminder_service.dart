@@ -54,6 +54,39 @@ class ReminderService {
   /// Changes to macOS's schedule, one at a time.
   Future<void> _queue = Future.value();
 
+  /// Done starting: true when notifications work. Until then nothing may
+  /// be scheduled (starting clears what's pending).
+  final _ready = Completer<bool>();
+
+  /// The focus timer's "time's up" notification (one at a time): its id,
+  /// apart from the reminders' (task id hashes).
+  static const focusNotificationId = 0;
+  DateTime? _focusEnd;
+
+  /// Schedules the focus timer's notification for [at], replacing any
+  /// earlier one; null cancels it (paused, reset).
+  void setFocusEnd(DateTime? at) {
+    if (_focusEnd == at) return;
+    _focusEnd = at;
+    _queue = _queue
+        .then((_) async {
+          if (!await _ready.future) return;
+          await _plugin.cancel(id: focusNotificationId);
+          if (at == null || !at.isAfter(DateTime.now())) return;
+          await _plugin.zonedSchedule(
+            id: focusNotificationId,
+            title: "Time's up",
+            body: 'Your focus session is over. Nice work.',
+            scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
+            notificationDetails: const NotificationDetails(
+              macOS: DarwinNotificationDetails(presentSound: true),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+        })
+        .catchError((_) {});
+  }
+
   Future<void> start() async {
     try {
       await _plugin.initialize(
@@ -78,8 +111,10 @@ class ReminderService {
       await _plugin.cancelAllPendingNotifications();
     } catch (_) {
       // No notifications (not on a Mac, or in a test): nothing to do.
+      _ready.complete(false);
       return;
     }
+    _ready.complete(true);
     _subscriptions.addAll([
       tasks.watch().listen((_) => _schedule()),
       projects.watch().listen((_) => _schedule()),

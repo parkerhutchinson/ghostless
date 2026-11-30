@@ -25,6 +25,7 @@ import 'status/status_updates_scope.dart';
 import 'account/account_service.dart';
 import 'account/auth_backend.dart';
 import 'account/sign_in_page.dart';
+import 'focus/focus_session.dart';
 import 'reminders/reminder_service.dart';
 import 'files/arriving_file.dart';
 import 'files/file_sync.dart';
@@ -148,6 +149,9 @@ Future<void> main() async {
     profileName: () => profiles.current?.displayName ?? '',
   )..start();
 
+  // Each profile's focus timer and tasks, on this Mac.
+  final focus = FocusRepository(data.store);
+
   final reminders = ReminderService(
     tasks: tasks,
     projects: projects,
@@ -178,6 +182,7 @@ Future<void> main() async {
       comments: comments,
       statusUpdates: StatusUpdateRepository(data.store, projects),
       reminders: reminders,
+      focus: focus,
       files: files,
       accounts: accounts,
       mcp: mcp,
@@ -197,10 +202,15 @@ class MainApp extends StatelessWidget {
     required this.comments,
     this.statusUpdates,
     this.reminders,
+    this.focus,
     this.files,
     required this.accounts,
     this.mcp,
   });
+
+  /// Each profile's focus timer and tasks (made from [data] when not
+  /// given).
+  final FocusRepository? focus;
 
   final AccountService accounts;
   final FileSync? files;
@@ -286,13 +296,16 @@ class MainApp extends StatelessWidget {
                             statusUpdates ??
                             StatusUpdateRepository(data.store, projects),
                         me: () => profiles.current?.id,
-                        child: switch (reminders) {
-                          final service? => RemindersScope(
-                            service: service,
-                            child: child!,
-                          ),
-                          null => child!,
-                        },
+                        child: FocusSessionsScope(
+                          focus: focus ?? FocusRepository(data.store),
+                          child: switch (reminders) {
+                            final service? => RemindersScope(
+                              service: service,
+                              child: child!,
+                            ),
+                            null => child!,
+                          },
+                        ),
                       ),
                     ),
                   ),

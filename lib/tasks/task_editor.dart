@@ -36,6 +36,7 @@ import '../widgets/picker_dropdown.dart';
 import '../widgets/undo_snack_bar.dart';
 import '../widgets/selected_text.dart';
 import 'image_compression.dart';
+import '../focus/focus_session.dart' show FocusSessionsScope;
 import '../reminders/reminder_service.dart';
 import '../reminders/reminders.dart';
 import '../files/arriving_file.dart';
@@ -800,6 +801,9 @@ class _TaskEditorState extends State<TaskEditor> {
                     // Only on tasks assigned to you: a reminder goes to
                     // the assignee, so only they set one.
                     if (_canSetReminder) _reminderButton(),
+                    // Only on your own tasks, as the reminder: adds it to
+                    // (or takes it off) your Focus list.
+                    if (_canFocus) _focusButton(),
                     _menu(),
                   ],
                 ),
@@ -1583,6 +1587,40 @@ class _TaskEditorState extends State<TaskEditor> {
               : Theme.of(context).colorScheme.onPrimary,
         ),
       ),
+    );
+  }
+
+  /// On a saved task assigned to you, with the focus list to hand.
+  bool get _canFocus =>
+      widget.task != null &&
+      _me != null &&
+      _assignee == _me &&
+      FocusSessionsScope.maybeOf(context) != null;
+
+  /// The Focus sidebar item's timer icon, beside the reminder: puts the
+  /// task on your Focus list, or takes it off. On an accent square while
+  /// it's there. Straight away, not with Save (the list isn't the task's).
+  Widget _focusButton() {
+    final focus = FocusSessionsScope.maybeOf(context)!;
+    final id = widget.task!.id;
+    final me = _me!;
+    final on = focus.of(me).taskIds.contains(id);
+    final colors = context.colors;
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: on ? 'Remove from Focus' : 'Add to Focus',
+      onPressed: () => setState(
+        () => focus.update(me, (s) => on ? s.remove(id) : s.add(id)),
+      ),
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(_chipHeight),
+        minimumSize: const Size.square(_chipHeight),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: on ? scheme.primary : null,
+      ),
+      icon: Icon(Symbols.timer, color: on ? scheme.onPrimary : colors.text),
     );
   }
 

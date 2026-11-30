@@ -35,6 +35,9 @@ class ProjectSidebar extends StatelessWidget {
     required this.onOpenActivity,
     this.companySelected = false,
     this.onOpenCompany,
+    this.focusSelected = false,
+    this.onOpenFocus,
+    this.focusTimer,
     this.developerSelected = false,
     this.onOpenDeveloper,
     this.personal,
@@ -115,6 +118,14 @@ class ProjectSidebar extends StatelessWidget {
   /// The Company view is showing (no project is selected then).
   final bool companySelected;
 
+  /// The Focus view is showing; [onOpenFocus] opens it (its row sits
+  /// under the personal project, above Company).
+  final bool focusSelected;
+  final VoidCallback? onOpenFocus;
+
+  /// The focus timer's time left, at the right of Focus's row.
+  final Widget Function(bool onAccent)? focusTimer;
+
   /// The Company button, under the personal project: its people and
   /// inviting. Left out (null) for those who don't manage a company.
   final VoidCallback? onOpenCompany;
@@ -125,7 +136,7 @@ class ProjectSidebar extends StatelessWidget {
 
   /// A view (Activity, Company) is showing rather than a project.
   bool get _viewSelected =>
-      activitySelected || companySelected || developerSelected;
+      activitySelected || companySelected || developerSelected || focusSelected;
 
   /// How many activities are unread, shown next to Activity.
   final int unreadActivity;
@@ -244,7 +255,18 @@ class ProjectSidebar extends StatelessWidget {
               onDropTask: (t) => onDropTask(t, p.id),
             ),
           ],
-          // The company's people and invites, under the personal project.
+          // A timer and the tasks to get through, under the personal
+          // project.
+          if (onOpenFocus case final open?)
+            _SidebarItem(
+              leading: Icon(Symbols.timer, size: projectIconSize),
+              label: 'Focus',
+              count: 0,
+              selected: focusSelected,
+              onTap: open,
+              trailing: focusTimer,
+            ),
+          // The company's people and invites, under Focus.
           if (onOpenCompany case final open?)
             _SidebarItem(
               leading: Icon(Symbols.category, size: projectIconSize),
@@ -263,6 +285,7 @@ class ProjectSidebar extends StatelessWidget {
               onTap: open,
             ),
           if (personal != null ||
+              onOpenFocus != null ||
               onOpenCompany != null ||
               onOpenDeveloper != null)
             const SizedBox(height: 12),
@@ -365,7 +388,12 @@ class _SidebarItem extends StatefulWidget {
     this.onDropTask,
     this.countIsBadge = false,
     this.action,
+    this.trailing,
   });
+
+  /// Shown at the right end in place of a count (Focus's running timer);
+  /// given whether the row is on the accent (selected).
+  final Widget Function(bool onAccent)? trailing;
 
   final Widget leading;
   final String label;
@@ -445,6 +473,8 @@ class _SidebarItemState extends State<_SidebarItem> {
                       ),
                       if (action != null)
                         action
+                      else if (widget.trailing case final trailing?)
+                        trailing(widget.selected && !dropping)
                       else if (widget.count > 0 && widget.countIsBadge)
                         Padding(
                           padding: const EdgeInsets.only(right: 4),

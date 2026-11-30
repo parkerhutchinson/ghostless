@@ -37,6 +37,8 @@ import 'project_sidebar.dart';
 import '../sync_status_indicator.dart';
 import '../app_theme.dart';
 import '../widgets/watched.dart';
+import '../focus/focus_page.dart';
+import '../focus/focus_session.dart';
 
 /// Sidebar of projects next to the selected project's tasks.
 class Workspace extends StatefulWidget {
@@ -91,6 +93,9 @@ class Workspace extends StatefulWidget {
   /// Remembered in place of a project id while the Company view shows.
   static const companyViewId = ':company';
 
+  /// Remembered in place of a project id while the Focus view shows.
+  static const focusViewId = ':focus';
+
   /// Remembered in place of a project id while the Developer view shows
   /// (debug builds only).
   static const developerViewId = ':developer';
@@ -124,9 +129,19 @@ class _WorkspaceState extends State<Workspace> {
   late String? _selectedId =
       widget.store.get(_uiCollection, _uiKey)?['projectId'] as String?;
 
+  /// Each profile's focus timer and tasks, on this Mac.
+  late final _focus = FocusRepository(widget.store);
+
   @override
   void initState() {
     super.initState();
+    // A focus timer left running: its "time's up" notification again
+    // (starting the reminders clears what's pending).
+    if (widget.profiles.current?.id case final id?) {
+      // Repeating rounds that went by while it was closed: caught up.
+      final s = _focus.update(id, (s) => s.rollOver(DateTime.now()));
+      widget.reminders?.setFocusEnd(s.notifyAt);
+    }
     HardwareKeyboard.instance.addHandler(_onKey);
     _menu.setMethodCallHandler(_onMenu);
     widget.accounts?.account.addListener(_accountChanged);
@@ -465,6 +480,7 @@ class _WorkspaceState extends State<Workspace> {
         accounts != null;
     final showDeveloper =
         kDebugMode && _selectedId == Workspace.developerViewId;
+    final showFocus = _selectedId == Workspace.focusViewId && profile != null;
     final selected =
         projects.where((p) => p.id == _selectedId).firstOrNull ??
         shared.firstOrNull ??
@@ -490,6 +506,15 @@ class _WorkspaceState extends State<Workspace> {
                 activitySelected: showActivity,
                 unreadActivity: activity.where((a) => a.isUnread).length,
                 onOpenActivity: () => _select(Workspace.activityViewId),
+                focusSelected: showFocus,
+                onOpenFocus: () => _select(Workspace.focusViewId),
+                focusTimer: profile == null
+                    ? null
+                    : (onAccent) => FocusSidebarTimer(
+                        focus: _focus,
+                        profileId: profile.id,
+                        onAccent: onAccent,
+                      ),
                 companySelected: showCompany,
                 onOpenCompany: managesCompany && accounts != null
                     ? () => _select(Workspace.companyViewId)
@@ -540,6 +565,16 @@ class _WorkspaceState extends State<Workspace> {
           // clears the title bar strip itself.
           child: showDeveloper
               ? DeveloperPage(sync: widget.sync)
+              : showFocus
+              ? FocusPage(
+                  // A new one per profile: it watches theirs.
+                  key: ValueKey(profile.id),
+                  focus: _focus,
+                  tasks: widget.tasks,
+                  profileId: profile.id,
+                  projects: projects,
+                  projectRepo: widget.projects,
+                )
               : showCompany
               ? CompanyPage(
                   accounts: accounts,
@@ -570,7 +605,12 @@ class _WorkspaceState extends State<Workspace> {
                   projectRepo: widget.projects,
                   openRequest: _openRequest,
                   onOpenTask: _openTask,
-                  onOpenProject: _select,
+                  // From the personal dashboard's projects: on its board,
+                  // whatever view it was last left in.
+                  onOpenProject: (id) {
+                    _views.set(id, TaskView.board);
+                    _select(id);
+                  },
                   onTaskOpened: () => _openRequest = null,
                   newTaskRequest: _newTaskRequest,
                   onNewTaskOpened: () => _newTaskRequest = null,
