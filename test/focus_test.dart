@@ -4,6 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 void main() {
+  test('clear takes every task off', () {
+    final s = const FocusSession().add('a').add('b');
+    expect(s.clear().taskIds, isEmpty);
+    expect(s.clear().minutes, s.minutes);
+  });
+
   test('+ and − step to multiples of five', () {
     expect([1, 4, 5, 7, 10, 178, 180].map(FocusSession.stepUp), [
       5,

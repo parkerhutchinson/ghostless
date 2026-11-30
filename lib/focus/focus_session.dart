@@ -155,6 +155,9 @@ final class FocusSession {
     ],
   );
 
+  /// With no tasks picked (Clear all).
+  FocusSession clear() => taskIds.isEmpty ? this : _copy(taskIds: const []);
+
   /// [id] moved to [index] (counted without it).
   FocusSession move(String id, int index) {
     if (!taskIds.contains(id)) return this;

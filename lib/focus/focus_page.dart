@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/undo_snack_bar.dart';
 import '../app_theme.dart';
 import '../projects/project.dart';
 import '../projects/project_logo.dart';
@@ -220,6 +221,21 @@ class _FocusPageState extends State<FocusPage> {
     ),
   );
 
+  /// Takes every task off the list, with Undo (which puts them back in
+  /// their order, ahead of any added since).
+  void _clearAll(FocusSession session) {
+    final ids = session.taskIds;
+    _update((s) => s.clear());
+    final n = ids.length;
+    showUndoSnackBar(
+      context,
+      'Cleared $n ${n == 1 ? 'task' : 'tasks'} from Focus',
+      onUndo: () => _update(
+        (s) => ids.reversed.fold(s, (s, id) => s.add(id).move(id, 0)),
+      ),
+    );
+  }
+
   Widget _taskList(
     BuildContext context,
     FocusSession session,
@@ -235,6 +251,38 @@ class _FocusPageState extends State<FocusPage> {
           'Tasks',
           count: open,
           squareCount: true,
+          actions: [
+            // Takes every task off the list (they stay on their boards).
+            if (picked.isNotEmpty)
+              TextButton(
+                onPressed: () => _clearAll(session),
+                style:
+                    TextButton.styleFrom(
+                      foregroundColor: context.colors.text,
+                      textStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 26),
+                      fixedSize: const Size.fromHeight(26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const RoundedRectangleBorder(),
+                    ).copyWith(
+                      overlayColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.hovered) ||
+                                states.contains(WidgetState.pressed)
+                            ? context.colors.card
+                            : null,
+                      ),
+                    ),
+                child: const Text('Clear all'),
+              ),
+          ],
           // The table's header starts with its own border.
           line: false,
         ),
@@ -813,23 +861,25 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
+    // One line: the hint, then Add tasks at the right.
+    padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
     decoration: BoxDecoration(
       color: context.colors.card,
       border: Border.all(color: context.colors.cardBorder),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    child: Row(
+      spacing: 12,
       children: [
-        Text(
-          'Pick the tasks assigned to you that you want to get through, '
-          'set the timer, and go.',
-          style: TextStyle(fontSize: 13, color: context.colors.mutedText),
+        Expanded(
+          child: Text(
+            'Pick the tasks assigned to you that you want to get through, '
+            'set the timer, and go.',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: context.colors.mutedText),
+          ),
         ),
-        Align(
-          alignment: Alignment.bottomRight,
-          child: TextButton(onPressed: onAdd, child: const Text('Add tasks')),
-        ),
+        TextButton(onPressed: onAdd, child: const Text('Add tasks')),
       ],
     ),
   );
