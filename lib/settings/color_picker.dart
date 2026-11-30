@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,6 +43,16 @@ Future<Color?> showColorPicker(
 }
 
 const _pickerWidth = 260.0;
+
+/// What may drag the picker's point: everything but a trackpad. A
+/// trackpad's two-finger scroll arrives as a pan, which would move the
+/// point (to the top left); scrolling over the picker does nothing.
+const _dragDevices = {
+  PointerDeviceKind.mouse,
+  PointerDeviceKind.touch,
+  PointerDeviceKind.stylus,
+  PointerDeviceKind.invertedStylus,
+};
 
 class _ColorPickerDialog extends StatefulWidget {
   const _ColorPickerDialog({
@@ -90,7 +101,16 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.title),
+      // Outlined like the other popovers: it opens over Settings without
+      // a dimmed backdrop, so the edge needs a line.
+      shape: RoundedRectangleBorder(
+        borderRadius: formRadius,
+        side: BorderSide(color: context.colors.formBorder),
+      ),
+      // No heading: the label stays for screen readers.
+      semanticLabel: widget.title,
+      // The same 24 at the top as at the sides and the bottom.
+      contentPadding: const EdgeInsets.all(24),
       content: SizedBox(
         width: _pickerWidth,
         child: Column(
@@ -102,37 +122,21 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
               onChanged: (s, v) => _set(_hsv.withSaturation(s).withValue(v)),
             ),
             _HueBar(hue: _hsv.hue, onChanged: (h) => _set(_hsv.withHue(h))),
-            Row(
-              spacing: 10,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: _color,
-                    borderRadius: formRadius,
-                    border: Border.all(color: context.colors.formBorder),
-                  ),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _hex,
-                    focusNode: _hexFocus,
-                    style: const TextStyle(fontFamily: 'Menlo', fontSize: 14),
-                    inputFormatters: [LengthLimitingTextInputFormatter(7)],
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: 'Hex',
-                      labelStyle: TextStyle(color: context.colors.mutedText),
-                      contentPadding: const EdgeInsets.all(12),
-                      enabledBorder: context.colors.fieldBorder,
-                      border: context.colors.fieldBorder,
-                    ),
-                    onChanged: _typed,
-                    onSubmitted: (_) => Navigator.pop(context, _color),
-                  ),
-                ),
-              ],
+            TextField(
+              controller: _hex,
+              focusNode: _hexFocus,
+              style: const TextStyle(fontFamily: 'Menlo', fontSize: 14),
+              inputFormatters: [LengthLimitingTextInputFormatter(7)],
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Hex',
+                labelStyle: TextStyle(color: context.colors.mutedText),
+                contentPadding: const EdgeInsets.all(12),
+                enabledBorder: context.colors.fieldBorder,
+                border: context.colors.fieldBorder,
+              ),
+              onChanged: _typed,
+              onSubmitted: (_) => Navigator.pop(context, _color),
             ),
           ],
         ),
@@ -169,6 +173,7 @@ class _SaturationValueBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final pure = HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor();
     return GestureDetector(
+      supportedDevices: _dragDevices,
       onPanDown: (d) => _at(d.localPosition),
       onPanUpdate: (d) => _at(d.localPosition),
       child: MouseRegion(
@@ -182,7 +187,6 @@ class _SaturationValueBox extends StatelessWidget {
               Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: formRadius,
                     gradient: LinearGradient(colors: [Colors.white, pure]),
                   ),
                 ),
@@ -190,7 +194,6 @@ class _SaturationValueBox extends StatelessWidget {
               const Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: formRadius,
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -226,6 +229,7 @@ class _HueBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      supportedDevices: _dragDevices,
       onPanDown: (d) => _at(d.localPosition),
       onPanUpdate: (d) => _at(d.localPosition),
       child: SizedBox(
@@ -237,7 +241,6 @@ class _HueBar extends StatelessWidget {
             Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: formRadius,
                   gradient: LinearGradient(
                     colors: [
                       for (var h = 0; h <= 360; h += 60)

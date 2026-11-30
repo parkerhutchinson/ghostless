@@ -577,7 +577,7 @@ class _ActivityRowState extends State<_ActivityRow> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  // Reminders: a calendar or alarm where a person's avatar goes.
+                  // Reminders: a calendar or clock where a person's avatar goes.
                   Align(
                     alignment: Alignment.topCenter,
                     child: activity.kind.isReminder
@@ -585,7 +585,7 @@ class _ActivityRowState extends State<_ActivityRow> {
                             dimension: 28,
                             child: Icon(
                               activity.kind == ActivityKind.overdue
-                                  ? Symbols.alarm
+                                  ? Symbols.schedule
                                   : Symbols.event,
                               size: 22,
                             ),
