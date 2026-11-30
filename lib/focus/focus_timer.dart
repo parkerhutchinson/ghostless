@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +49,15 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
 
   /// Around the timer's content (the form's); the bar runs edge to edge.
   static const _padding = 20.0;
+
+  /// How far the buttons at the top right (and Done) sit from the edge.
+  static const _controlsInset = 12.0;
+
+  /// Between the time and the bar (about where spacing them out put it).
+  static const _barGap = 8.0;
+
+  /// The task line's height (Done's).
+  static const _taskHeight = 36.0;
 
   /// The glow's slow breath while it runs (one in and out every 4s).
   late final _breath = AnimationController(
@@ -175,15 +185,15 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                 ),
               ),
               Padding(
-                // The form's padding: the timer is the form's height.
-                // Top and bottom only: the bar runs edge to edge, like
-                // the fill; the rest is inset at the sides.
-                padding: const EdgeInsets.symmetric(vertical: _padding),
+                // The form's padding at the top: the timer is the form's
+                // height. The bar runs edge to edge, like the fill; the
+                // rest is inset at the sides.
+                padding: const EdgeInsets.only(top: _padding),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _inset(_time(context, s, now, finished)),
+                    const SizedBox(height: _barGap),
                     // The dashboard's bar (its total's), across the card.
                     DashboardBar(
                       fraction: s.progress(now),
@@ -191,14 +201,25 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                       // a light one), not the dashboard's dark track.
                       track: colors.hover,
                     ),
-                    _inset(_task(context, work, done)),
+                    // The task line, centred between the bar and the
+                    // bottom; Done as far from the right edge as the
+                    // buttons at the top right.
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: _padding,
+                          right: _controlsInset,
+                        ),
+                        child: _task(context, work, done),
+                      ),
+                    ),
                   ],
                 ),
               ),
               // Top right, always shown.
               Positioned(
-                top: 12,
-                right: 12,
+                top: _controlsInset,
+                right: _controlsInset,
                 child: _controls(context, finished, running),
               ),
             ],
@@ -300,22 +321,68 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
   ) {
     final colors = context.colors;
     final current = work.current;
+    final key = ValueKey(current?.id);
+    // Done brings up the next one: the old line slides up and out while
+    // the new one slides up from below, both at once (no fade).
+    // Done itself stays put.
+    final line = ClipRect(
+      child: _SlideUp(
+        slideKey: key,
+        // Where it is in the list (all done: after the last), so
+        // unchecking one (an earlier one comes back) runs it in reverse.
+        order: current == null
+            ? work.picked.length
+            : work.picked.indexWhere((t) => t.id == current.id),
+        child: _taskLine(context, work, key),
+      ),
+    );
+    return Row(
+      spacing: 10,
+      children: [
+        Expanded(child: line),
+        // How many are done, beside the button: it stays put (only the
+        // number changes) while the line slides. Both stay once all are
+        // done, the button switched off; with no tasks, neither shows.
+        if (work.picked.isNotEmpty)
+          Text(
+            '$done of ${work.picked.length} done',
+            style: TextStyle(fontSize: 12, color: colors.mutedText),
+          ),
+        if (work.picked.isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: current == null
+                ? null
+                : () => widget.tasks.toggleCompleted(
+                    current.id,
+                    projectId: current.originId,
+                  ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colors.text,
+              side: BorderSide(color: colors.cardBorder),
+            ),
+            icon: const Icon(Symbols.check, size: 16),
+            label: const Text('Complete'),
+          ),
+      ],
+    );
+  }
+
+  /// One task's line under the bar (see [_task]).
+  Widget _taskLine(
+    BuildContext context,
+    ({List<Task> picked, Task? current, Task? next}) work,
+    Key key,
+  ) {
+    final colors = context.colors;
+    final current = work.current;
     final total = work.picked.length;
     final muted = TextStyle(fontSize: 12, color: colors.mutedText);
     return SizedBox(
-      height: 36,
+      key: key,
+      height: _taskHeight,
       child: Row(
         spacing: 10,
         children: [
-          Text(
-            current == null ? '' : 'NOW',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.8,
-              color: colors.mutedText,
-            ),
-          ),
           Expanded(
             child: current == null
                 ? Text(
@@ -324,8 +391,7 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                         : 'All $total done. Nice work.',
                     style: TextStyle(fontSize: 14, color: colors.text),
                   )
-                // A long title (then project) is cut short with "…";
-                // how many are done always shows.
+                // A long title (then project) is cut short with "…".
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
@@ -357,23 +423,9 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                             style: muted,
                           ),
                         ),
-                      Text('  ·  $done of $total done', style: muted),
                     ],
                   ),
           ),
-          if (current != null)
-            OutlinedButton.icon(
-              onPressed: () => widget.tasks.toggleCompleted(
-                current.id,
-                projectId: current.originId,
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: colors.text,
-                side: BorderSide(color: colors.cardBorder),
-              ),
-              icon: const Icon(Symbols.check, size: 16),
-              label: const Text('Done'),
-            ),
         ],
       ),
     );
@@ -443,4 +495,101 @@ class _FillPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FillPainter old) =>
       old.progress != progress || old.inset != inset || old.color != color;
+}
+
+/// Swaps [child] when [slideKey] changes: the old one slides up and out
+/// while the new one slides up from below, both at once, each filling
+/// the area (cut off at its edges by a clip around it). No fade. Going
+/// back (a lower [order]: a task unchecked), it runs in reverse: the old
+/// one slides down and out, the new one down from above.
+///
+/// Like `FadeInView`, it starts after the frame that brings the new
+/// child (completing a task rebuilds a lot) and each frame moves it on
+/// by at most a 60fps frame's worth, so slow first frames slow it down
+/// instead of skipping the old one's way out.
+class _SlideUp extends StatefulWidget {
+  const _SlideUp({
+    required this.slideKey,
+    required this.order,
+    required this.child,
+  });
+  final Key slideKey;
+  final int order;
+  final Widget child;
+
+  @override
+  State<_SlideUp> createState() => _SlideUpState();
+}
+
+class _SlideUpState extends State<_SlideUp>
+    with SingleTickerProviderStateMixin {
+  static const _duration = Duration(milliseconds: 320);
+  static const _maxStep = Duration(microseconds: 16667);
+
+  late final Ticker _ticker = createTicker(_tick);
+  Widget? _old;
+  double _t = 1;
+
+  /// Running in reverse (down): going back to an earlier one.
+  bool _back = false;
+  Duration? _last;
+
+  @override
+  void didUpdateWidget(_SlideUp old) {
+    super.didUpdateWidget(old);
+    if (old.slideKey == widget.slideKey) return;
+    _old = old.child;
+    _back = widget.order < old.order;
+    _t = 0;
+    _last = null;
+    _ticker.stop();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_ticker.isActive) _ticker.start();
+    });
+  }
+
+  void _tick(Duration elapsed) {
+    final last = _last;
+    _last = elapsed;
+    if (last == null) return; // The first tick: no time has passed yet.
+    final step = elapsed - last;
+    final capped = step > _maxStep ? _maxStep : step;
+    setState(() {
+      _t = (_t + capped.inMicroseconds / _duration.inMicroseconds).clamp(
+        0.0,
+        1.0,
+      );
+      if (_t >= 1) {
+        _old = null;
+        _ticker.stop();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final old = _old;
+    final p = Curves.easeOutCubic.transform(_t);
+    final dir = _back ? -1.0 : 1.0;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (old != null)
+          FractionalTranslation(
+            translation: Offset(0, -p * dir),
+            child: KeyedSubtree(key: const ValueKey('old'), child: old),
+          ),
+        FractionalTranslation(
+          translation: Offset(0, old == null ? 0 : (1 - p) * dir),
+          child: KeyedSubtree(key: widget.slideKey, child: widget.child),
+        ),
+      ],
+    );
+  }
 }
