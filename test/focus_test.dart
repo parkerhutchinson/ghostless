@@ -4,6 +4,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 void main() {
+  test('+ and − step to multiples of five', () {
+    expect([1, 4, 5, 7, 10, 178, 180].map(FocusSession.stepUp), [
+      5,
+      5,
+      10,
+      10,
+      15,
+      180,
+      180,
+    ]);
+    expect([180, 12, 10, 6, 5, 3, 2].map(FocusSession.stepDown), [
+      175,
+      10,
+      5,
+      5,
+      1,
+      1,
+      1,
+    ]);
+  });
+
   final t0 = DateTime.utc(2026, 11, 29, 9);
   Duration mins(int m) => Duration(minutes: m);
 

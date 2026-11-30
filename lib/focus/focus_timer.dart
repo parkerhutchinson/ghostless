@@ -46,9 +46,6 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
   final _subscriptions = <StreamSubscription<Object?>>[];
   Timer? _tick;
 
-  /// The pointer is over the timer: its buttons show.
-  bool _hover = false;
-
   /// Around the timer's content (the form's); the bar runs edge to edge.
   static const _padding = 20.0;
 
@@ -158,64 +155,53 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
       bindings: {const SingleActivator(LogicalKeyboardKey.space): _toggle},
       child: Focus(
         autofocus: true,
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.card,
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Stack(
-              children: [
-                // A faint accent fill across the whole card, from the
-                // left, its edge always where the bar's fill ends (both
-                // span the card); the whole card once it's done.
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _FillPainter(
-                      progress: s.progress(now),
-                      inset: 0,
-                      color: accent.withValues(alpha: finished ? 0.12 : 0.07),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.card,
+            border: Border.all(color: colors.cardBorder),
+          ),
+          child: Stack(
+            children: [
+              // A faint accent fill across the whole card, from the
+              // left, its edge always where the bar's fill ends (both
+              // span the card); the whole card once it's done.
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _FillPainter(
+                    progress: s.progress(now),
+                    inset: 0,
+                    color: accent.withValues(alpha: finished ? 0.12 : 0.07),
+                  ),
+                ),
+              ),
+              Padding(
+                // The form's padding: the timer is the form's height.
+                // Top and bottom only: the bar runs edge to edge, like
+                // the fill; the rest is inset at the sides.
+                padding: const EdgeInsets.symmetric(vertical: _padding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _inset(_time(context, s, now, finished)),
+                    // The dashboard's bar (its total's), across the card.
+                    DashboardBar(
+                      fraction: s.progress(now),
+                      // A little lighter than the background (darker on
+                      // a light one), not the dashboard's dark track.
+                      track: colors.hover,
                     ),
-                  ),
+                    _inset(_task(context, work, done)),
+                  ],
                 ),
-                Padding(
-                  // The form's padding: the timer is the form's height.
-                  // Top and bottom only: the bar runs edge to edge, like
-                  // the fill; the rest is inset at the sides.
-                  padding: const EdgeInsets.symmetric(vertical: _padding),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _inset(_time(context, s, now, finished)),
-                      // The dashboard's bar (its total's), across the card.
-                      DashboardBar(
-                        fraction: s.progress(now),
-                        // A little lighter than the background (darker on
-                        // a light one), not the dashboard's dark track.
-                        track: colors.hover,
-                      ),
-                      _inset(_task(context, work, done)),
-                    ],
-                  ),
-                ),
-                // Top right, shown while the pointer is over the timer.
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  child: IgnorePointer(
-                    ignoring: !_hover,
-                    child: AnimatedOpacity(
-                      opacity: _hover ? 1 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: _controls(context, finished, running),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              // Top right, always shown.
+              Positioned(
+                top: 12,
+                right: 12,
+                child: _controls(context, finished, running),
+              ),
+            ],
           ),
         ),
       ),
@@ -273,6 +259,21 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                 color: finished ? accent : colors.mutedText,
               ),
             ),
+            // What's switched on in the form: shown, not buttons.
+            if (s.notify)
+              Icon(
+                Symbols.notifications,
+                size: 13,
+                color: colors.mutedText,
+                semanticLabel: 'Notify me is on',
+              ),
+            if (s.repeat)
+              Icon(
+                Symbols.repeat,
+                size: 13,
+                color: colors.mutedText,
+                semanticLabel: 'Repeat is on',
+              ),
           ],
         ),
         Text(

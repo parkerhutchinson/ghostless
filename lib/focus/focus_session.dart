@@ -34,6 +34,16 @@ final class FocusSession {
   /// The lengths offered, in minutes.
   static const presets = [15, 25, 45, 60];
 
+  /// What + sets: the next multiple of five (1 → 5, 7 → 10, 10 → 15),
+  /// never past [maxMinutes].
+  static int stepUp(int minutes) =>
+      ((minutes ~/ 5 + 1) * 5).clamp(minMinutes, maxMinutes);
+
+  /// What − sets: the multiple of five below (12 → 10, 10 → 5), and from
+  /// 5 or less, [minMinutes].
+  static int stepDown(int minutes) =>
+      ((minutes - 1) ~/ 5 * 5).clamp(minMinutes, maxMinutes);
+
   /// The tasks picked, in the order they're to be done.
   final List<String> taskIds;
 

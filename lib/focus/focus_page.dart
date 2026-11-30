@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -527,9 +526,7 @@ class _SessionArea extends StatelessWidget {
                   icon: Symbols.remove,
                   tooltip: '5 minutes less',
                   onPressed: s.minutes > FocusSession.minMinutes
-                      ? () => onMinutes(
-                          math.max(FocusSession.minMinutes, s.minutes - 5),
-                        )
+                      ? () => onMinutes(FocusSession.stepDown(s.minutes))
                       : null,
                 ),
               ),
@@ -543,7 +540,7 @@ class _SessionArea extends StatelessWidget {
                   icon: Symbols.add,
                   tooltip: '5 minutes more',
                   onPressed: s.minutes < FocusSession.maxMinutes
-                      ? () => onMinutes(s.minutes + 5)
+                      ? () => onMinutes(FocusSession.stepUp(s.minutes))
                       : null,
                 ),
               ),
