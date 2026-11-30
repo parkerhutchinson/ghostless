@@ -1325,25 +1325,36 @@ class _LatestStatus extends StatelessWidget {
             ),
           );
         }
+        // The note and its button on one row, at the top.
         return DashboardTile(
-          padding: const EdgeInsets.fromLTRB(16, 20, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'No status updates yet.',
-                style: TextStyle(fontSize: 13, color: context.colors.mutedText),
-              ),
-              const Spacer(),
-              if (onOpen case final open?)
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: TextButton(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: Text(
+                    'No status updates yet.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: context.colors.mutedText,
+                    ),
+                  ),
+                ),
+                if (onOpen case final open?)
+                  TextButton(
+                    // The same button, with a light border.
+                    style: TextButton.styleFrom(
+                      side: BorderSide(color: context.colors.formBorder),
+                    ),
                     onPressed: open,
                     child: const Text('Post an update'),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -1396,20 +1407,29 @@ class _DescriptionViewState extends State<_DescriptionView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Text(
-                    'No description yet.',
-                    style: TextStyle(fontSize: 13, color: colors.mutedText),
-                  ),
-                  if (widget.onEdit case final onEdit?)
-                    TextButton(
-                      onPressed: onEdit,
-                      child: const Text('Add description'),
+              // As tall as the mark, so the button sits at the bottom,
+              // level with the mark's bottom edge.
+              child: SizedBox(
+                height: _Mark._size,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'No description yet.',
+                      style: TextStyle(fontSize: 13, color: colors.mutedText),
                     ),
-                ],
+                    if (widget.onEdit case final onEdit?)
+                      TextButton(
+                        // The same button, with a light border.
+                        style: TextButton.styleFrom(
+                          side: BorderSide(color: colors.formBorder),
+                        ),
+                        onPressed: onEdit,
+                        child: const Text('Add description'),
+                      ),
+                  ],
+                ),
               ),
             ),
             Padding(
