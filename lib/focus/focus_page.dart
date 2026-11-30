@@ -27,7 +27,7 @@ import 'focus_timer.dart';
 
 /// The page's side padding and widest content, like the dashboard's.
 const _pagePadding = 24.0;
-const _maxWidth = 820.0;
+const _maxWidth = 1250.0; // TRYING: the list view's width (was 960)
 
 /// The Focus view: a form to set up a session (its length and the tasks,
 /// assigned to them, to get through), and under it those tasks, checked
@@ -290,7 +290,7 @@ class _FocusPageState extends State<FocusPage> {
           _Empty(onAdd: () => _addTasks(all, session))
         else ...[
           // The list view's table: its header, then its rows.
-          TaskTable.header(context, showAssignee: false),
+          TaskTable.header(context, showAssignee: false, showColumn: true),
           LayoutBuilder(
             builder: (context, constraints) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -377,6 +377,13 @@ class _FocusPageState extends State<FocusPage> {
     ],
     onRemoveFromProject: () => _update((s) => s.remove(t.id)),
     removeLabel: 'Remove from Focus',
+    // Which column it's in on its own board, and a menu to move it
+    // (to the bottom of that column, as the task form does).
+    columns:
+        widget.projects.where((p) => p.id == t.originId).firstOrNull?.columns ??
+        const [],
+    onMoveToColumn: (status) =>
+        widget.tasks.move(t.id, status, 1 << 30, projectId: t.originId),
   );
 
   /// Moves [dragged] to just before [before] (null: the end). Ids of

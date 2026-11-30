@@ -414,6 +414,7 @@ class _TaskEditorState extends State<TaskEditor> {
       for (final s in _subtasks) [s.id, _titleOf(s).text.trim(), s.done],
     ],
     'subtaskInput': _subtaskInput.text.trim(),
+    'focus': _assignee == _me ? _focusChange : null,
   });
 
   void _changed() => setState(() {});
@@ -432,10 +433,36 @@ class _TaskEditorState extends State<TaskEditor> {
       c.addListener(_changed);
     }
     _savedSnapshot = _snapshot();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  /// Around the form: whether the keyboard focus is somewhere in it.
+  final _formFocus = FocusNode(debugLabel: 'task form', skipTraversal: true);
+
+  /// ⌘S and ⌘Enter save. Inside the form the shortcuts below catch them;
+  /// this catches them when the focus is elsewhere (after picking from a
+  /// menu, a reminder or a time, the focus is left outside the form),
+  /// as long as nothing is open on top of the form.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent || _formFocus.hasFocus) return false;
+    if (!HardwareKeyboard.instance.isMetaPressed) return false;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.keyS &&
+        key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return false;
+    }
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    _save();
+    return true;
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _formFocus.dispose();
     // Closed (the arrow, Escape, clicking outside): images picked since
     // the last save go with the unsaved edits.
     _added.forEach(widget.repo.deleteImage);
@@ -653,6 +680,16 @@ class _TaskEditorState extends State<TaskEditor> {
       );
       _task = repo.get(task.id) ?? _task;
     }
+    // On or off your Focus list, as picked (only once saved).
+    if (_focusChange case final on?) {
+      final focus = FocusSessionsScope.maybeOf(context);
+      final me = _me;
+      final id = _task?.id;
+      if (focus != null && me != null && id != null && _assignee == me) {
+        focus.update(me, (s) => on ? s.add(id) : s.remove(id));
+      }
+      _focusChange = null;
+    }
     // Kept on the project, to suggest on its other tasks.
     for (final id in {_originId, widget.projectId}) {
       widget.projectRepo?.addLabels(id, _labels, colors: _newLabelColors);
@@ -775,267 +812,274 @@ class _TaskEditorState extends State<TaskEditor> {
       child: SizedBox(
         width: taskEditorWidth,
         height: double.infinity,
-        child: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.enter, meta: true): _save,
-          },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header: Mark complete, and the reminder button and ⋯ menu in the top-right
-              // corner, with a line below separating it from the form. Same
-              // space above and below the button.
-              Container(
-                // The same space above and below as the footer.
-                padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: context.colors.formBorder),
+        child: Focus(
+          focusNode: _formFocus,
+          canRequestFocus: false,
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+                  _save,
+              const SingleActivator(LogicalKeyboardKey.keyS, meta: true): _save,
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header: Mark complete, and the reminder button and ⋯ menu in the top-right
+                // corner, with a line below separating it from the form. Same
+                // space above and below the button.
+                Container(
+                  // The same space above and below as the footer.
+                  padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: context.colors.formBorder),
+                    ),
+                  ),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      _completeButton(),
+                      const Spacer(),
+                      // Only on tasks assigned to you: a reminder goes to
+                      // the assignee, so only they set one.
+                      if (_canSetReminder) _reminderButton(),
+                      // Only on your own tasks, as the reminder: adds it to
+                      // (or takes it off) your Focus list.
+                      if (_canFocus) _focusButton(),
+                      _menu(),
+                    ],
                   ),
                 ),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    _completeButton(),
-                    const Spacer(),
-                    // Only on tasks assigned to you: a reminder goes to
-                    // the assignee, so only they set one.
-                    if (_canSetReminder) _reminderButton(),
-                    // Only on your own tasks, as the reminder: adds it to
-                    // (or takes it off) your Focus list.
-                    if (_canFocus) _focusButton(),
-                    _menu(),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: PlainScrollView(
-                    // Extra room at the bottom, so the last field can scroll up clear
-                    // of the window edge.
-                    padding: const EdgeInsets.fromLTRB(24, _gap, 24, 120),
-                    // No hover or clicks while the form scrolls, so fields and
-                    // buttons under the pointer don't react (or grab the swipe).
-                    child: IgnorePointer(
-                      ignoring: _scrolling,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: _gap,
-                        children: [
-                          // A little extra room (8px) between the title and the
-                          // fields below it.
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: TextField(
-                              // Never scrolls (or bounces) on its own: a swipe over it
-                              // scrolls the form instead.
-                              scrollPhysics:
-                                  const NeverScrollableScrollPhysics(),
-                              controller: _title,
-                              autofocus: _isNew,
-                              // Long titles wrap and the field grows; Enter still
-                              // saves instead of adding a line break.
-                              minLines: 1,
-                              maxLines: null,
-                              keyboardType: TextInputType.text,
-                              textInputAction: TextInputAction.done,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.deny(
-                                  RegExp(r'[\r\n]+'),
-                                  replacementString: ' ',
-                                ),
-                              ],
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w400,
-                              ),
-                              decoration: InputDecoration(
-                                // No inner padding, so the gap above the title is
-                                // exactly _gap.
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                                hintText: 'Task title',
-                                hintStyle: TextStyle(
+                Expanded(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: PlainScrollView(
+                      // Extra room at the bottom, so the last field can scroll up clear
+                      // of the window edge.
+                      padding: const EdgeInsets.fromLTRB(24, _gap, 24, 120),
+                      // No hover or clicks while the form scrolls, so fields and
+                      // buttons under the pointer don't react (or grab the swipe).
+                      child: IgnorePointer(
+                        ignoring: _scrolling,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: _gap,
+                          children: [
+                            // A little extra room (8px) between the title and the
+                            // fields below it.
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: TextField(
+                                // Never scrolls (or bounces) on its own: a swipe over it
+                                // scrolls the form instead.
+                                scrollPhysics:
+                                    const NeverScrollableScrollPhysics(),
+                                controller: _title,
+                                autofocus: _isNew,
+                                // Long titles wrap and the field grows; Enter still
+                                // saves instead of adding a line break.
+                                minLines: 1,
+                                maxLines: null,
+                                keyboardType: TextInputType.text,
+                                textInputAction: TextInputAction.done,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.deny(
+                                    RegExp(r'[\r\n]+'),
+                                    replacementString: ' ',
+                                  ),
+                                ],
+                                style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w400,
-                                  color: context.colors.placeholder,
                                 ),
-                                border: InputBorder.none,
-                              ),
-                              onSubmitted: (_) => _save(),
-                            ),
-                          ),
-                          _inline(
-                            'Due date',
-                            DueDateField(
-                              date: _dueDate,
-                              time: _dueTime,
-                              onChanged: (date, time) => setState(() {
-                                _dueDate = date;
-                                _dueTime = time;
-                              }),
-                            ),
-                          ),
-                          if (ProfilesScope.maybeOf(context) case final scope?)
-                            _inline('Assignee', _assigneePicker(scope)),
-                          _inline('Column', _columnPicker()),
-                          // Where it was created, when it's opened from
-                          // another project it's multi-homed in.
-                          if (_originProject case final origin?
-                              when _originId != widget.projectId)
-                            _inline(
-                              'Task origin',
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: _projectChip(origin),
-                              ),
-                            ),
-                          if (_otherProjects.isNotEmpty)
-                            _inline('Multi-home task', _multiHomePicker()),
-                          // A little extra room (8px) before the card
-                          // image.
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _inline(
-                              'Labels',
-                              _labelEditor(),
-                              action: _labelsButton(),
-                              // The chips' row (or "Add label", a field's
-                              // height): the label centres on it, whatever
-                              // the chips' height.
-                              firstLine: _labels.isEmpty
-                                  ? formFieldHeight
-                                  : LabelChip.largeHeight,
-                            ),
-                          ),
-                          _section(
-                            'Card image',
-                            SizedBox(
-                              width: double.infinity,
-                              child: _imageEditor(),
-                            ),
-                          ),
-                          // No label: the placeholder says what it's for.
-                          // Set further apart from the card image above and
-                          // the subtasks below than the other fields are.
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: _descriptionGap,
-                            ),
-                            child: RichTextEditor(
-                              // 30 less room above while it's not being
-                              // edited, back as its toolbar fades in.
-                              idleLift: _descriptionIdleLift,
-                              controller: _description,
-                              // Everything, code blocks too.
-                              tools: const {...RichTextTool.values},
-                              // Toolbar and outline only while editing.
-                              toolsWhileEditing: true,
-                              // The same size as the section labels.
-                              fontSize: _descriptionFontSize,
-                              hintText: 'Add description',
-                              // Roomier above and below than the usual 12:
-                              // 18 on the Mac, whose compact density takes 4
-                              // off these (and adds 4 to the sides, so they
-                              // stay 16).
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 22,
-                              ),
-                            ),
-                          ),
-                          _section('Subtasks', _subtaskEditor()),
-                          _section(
-                            'Attachments',
-                            AttachmentGrid(
-                              attachments: _attachments,
-                              fileOf: (a) => widget.repo.imageFile(a.file),
-                              onAdd: _pickAttachments,
-                              editing: _editingAttachments,
-                              onRemove: (a) => setState(() {
-                                _attachments.remove(a);
-                                // Nothing left to edit.
-                                if (_attachments.isEmpty) {
-                                  _editingAttachments = false;
-                                }
-                              }),
-                            ),
-                            action: _attachmentsButton(),
-                          ),
-                          if (CommentsScope.maybeOf(context) != null)
-                            // Set apart from the task's own fields above by
-                            // a line across the whole form (like the
-                            // footer's), with room either side.
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // With the form's gap before it: 24 above.
-                                const SizedBox(height: _gap / 2),
-                                const _FullWidthLine(sidePadding: 24),
-                                const SizedBox(height: 24),
-                                _section(
-                                  'Comments',
-                                  TaskComments(
-                                    // A new task gets comments once created.
-                                    taskId: _task?.id,
-                                    fontSize: _descriptionFontSize,
+                                decoration: InputDecoration(
+                                  // No inner padding, so the gap above the title is
+                                  // exactly _gap.
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  hintText: 'Task title',
+                                  hintStyle: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w400,
+                                    color: context.colors.placeholder,
                                   ),
+                                  border: InputBorder.none,
                                 ),
-                              ],
+                                onSubmitted: (_) => _save(),
+                              ),
                             ),
-                        ],
+                            _inline(
+                              'Due date',
+                              DueDateField(
+                                date: _dueDate,
+                                time: _dueTime,
+                                onChanged: (date, time) => setState(() {
+                                  _dueDate = date;
+                                  _dueTime = time;
+                                }),
+                              ),
+                            ),
+                            if (ProfilesScope.maybeOf(context)
+                                case final scope?)
+                              _inline('Assignee', _assigneePicker(scope)),
+                            _inline('Column', _columnPicker()),
+                            // Where it was created, when it's opened from
+                            // another project it's multi-homed in.
+                            if (_originProject case final origin?
+                                when _originId != widget.projectId)
+                              _inline(
+                                'Task origin',
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _projectChip(origin),
+                                ),
+                              ),
+                            if (_otherProjects.isNotEmpty)
+                              _inline('Multi-home task', _multiHomePicker()),
+                            // A little extra room (8px) before the card
+                            // image.
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _inline(
+                                'Labels',
+                                _labelEditor(),
+                                action: _labelsButton(),
+                                // The chips' row (or "Add label", a field's
+                                // height): the label centres on it, whatever
+                                // the chips' height.
+                                firstLine: _labels.isEmpty
+                                    ? formFieldHeight
+                                    : LabelChip.largeHeight,
+                              ),
+                            ),
+                            _section(
+                              'Card image',
+                              SizedBox(
+                                width: double.infinity,
+                                child: _imageEditor(),
+                              ),
+                            ),
+                            // No label: the placeholder says what it's for.
+                            // Set further apart from the card image above and
+                            // the subtasks below than the other fields are.
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: _descriptionGap,
+                              ),
+                              child: RichTextEditor(
+                                // 30 less room above while it's not being
+                                // edited, back as its toolbar fades in.
+                                idleLift: _descriptionIdleLift,
+                                controller: _description,
+                                // Everything, code blocks too.
+                                tools: const {...RichTextTool.values},
+                                // Toolbar and outline only while editing.
+                                toolsWhileEditing: true,
+                                // The same size as the section labels.
+                                fontSize: _descriptionFontSize,
+                                hintText: 'Add description',
+                                // Roomier above and below than the usual 12:
+                                // 18 on the Mac, whose compact density takes 4
+                                // off these (and adds 4 to the sides, so they
+                                // stay 16).
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 22,
+                                ),
+                              ),
+                            ),
+                            _section('Subtasks', _subtaskEditor()),
+                            _section(
+                              'Attachments',
+                              AttachmentGrid(
+                                attachments: _attachments,
+                                fileOf: (a) => widget.repo.imageFile(a.file),
+                                onAdd: _pickAttachments,
+                                editing: _editingAttachments,
+                                onRemove: (a) => setState(() {
+                                  _attachments.remove(a);
+                                  // Nothing left to edit.
+                                  if (_attachments.isEmpty) {
+                                    _editingAttachments = false;
+                                  }
+                                }),
+                              ),
+                              action: _attachmentsButton(),
+                            ),
+                            if (CommentsScope.maybeOf(context) != null)
+                              // Set apart from the task's own fields above by
+                              // a line across the whole form (like the
+                              // footer's), with room either side.
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // With the form's gap before it: 24 above.
+                                  const SizedBox(height: _gap / 2),
+                                  const _FullWidthLine(sidePadding: 24),
+                                  const SizedBox(height: 24),
+                                  _section(
+                                    'Comments',
+                                    TaskComments(
+                                      // A new task gets comments once created.
+                                      taskId: _task?.id,
+                                      fontSize: _descriptionFontSize,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              // Footer: the actions, with a line above separating them from
-              // the form.
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 24, 12),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: context.colors.formBorder),
+                // Footer: the actions, with a line above separating them from
+                // the form.
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 24, 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: context.colors.formBorder),
+                    ),
                   ),
-                ),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    // Closes, dropping unsaved edits (like Escape or
-                    // clicking outside). Save doesn't close.
-                    FormCloseButton(onPressed: () => Navigator.pop(context)),
-                    const Spacer(),
-                    AnimatedOpacity(
-                      opacity: _justSaved ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: Row(
-                        spacing: 4,
-                        children: [
-                          Icon(
-                            Symbols.check,
-                            size: 16,
-                            color: context.colors.mutedText,
-                          ),
-                          Text(
-                            'Saved',
-                            style: TextStyle(
-                              fontSize: 12.5,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      // Closes, dropping unsaved edits (like Escape or
+                      // clicking outside). Save doesn't close.
+                      FormCloseButton(onPressed: () => Navigator.pop(context)),
+                      const Spacer(),
+                      AnimatedOpacity(
+                        opacity: _justSaved ? 1 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Row(
+                          spacing: 4,
+                          children: [
+                            Icon(
+                              Symbols.check,
+                              size: 16,
                               color: context.colors.mutedText,
                             ),
-                          ),
-                        ],
+                            Text(
+                              'Saved',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: context.colors.mutedText,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    FilledButton(
-                      style: _chipSizedButton,
-                      onPressed: _canSave ? _save : null,
-                      child: Text(_isNew ? 'Create task' : 'Save changes'),
-                    ),
-                  ],
+                      FilledButton(
+                        style: _chipSizedButton,
+                        onPressed: _canSave ? _save : null,
+                        child: Text(_isNew ? 'Create task' : 'Save changes'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1590,28 +1634,39 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
-  /// On a saved task assigned to you, with the focus list to hand.
+  /// On a task assigned to you (new ones too, as soon as the form opens
+  /// already assigned, as on your personal board), with the focus list
+  /// to hand.
   bool get _canFocus =>
-      widget.task != null &&
       _me != null &&
       _assignee == _me &&
       FocusSessionsScope.maybeOf(context) != null;
 
+  /// Whether the saved task is on your Focus list now.
+  bool get _onFocusList {
+    final id = _task?.id;
+    final me = _me;
+    if (id == null || me == null) return false;
+    return FocusSessionsScope.maybeOf(context)?.of(me).taskIds.contains(id) ??
+        false;
+  }
+
+  /// On or off your Focus list once saved, when picked differently from
+  /// how it is; null for no change.
+  bool? _focusChange;
+
   /// The Focus sidebar item's timer icon, beside the reminder: puts the
-  /// task on your Focus list, or takes it off. On an accent square while
-  /// it's there. Straight away, not with Save (the list isn't the task's).
+  /// task on your Focus list, or takes it off, with Save (like the rest
+  /// of the form). On an accent square while it's (to be) there.
   Widget _focusButton() {
-    final focus = FocusSessionsScope.maybeOf(context)!;
-    final id = widget.task!.id;
-    final me = _me!;
-    final on = focus.of(me).taskIds.contains(id);
+    final stored = _onFocusList;
+    final on = _focusChange ?? stored;
     final colors = context.colors;
     final scheme = Theme.of(context).colorScheme;
     return IconButton(
       tooltip: on ? 'Remove from Focus' : 'Add to Focus',
-      onPressed: () => setState(
-        () => focus.update(me, (s) => on ? s.remove(id) : s.add(id)),
-      ),
+      onPressed: () =>
+          setState(() => _focusChange = !on == stored ? null : !on),
       iconSize: 18,
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(

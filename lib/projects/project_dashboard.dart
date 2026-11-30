@@ -1386,39 +1386,38 @@ class _DescriptionViewState extends State<_DescriptionView> {
     final colors = context.colors;
     if (widget.markdown.trim().isEmpty) {
       // The note where the text would start (the same padding), and the
-      // button in the bottom-right corner.
+      // button under it.
       return DashboardTile(
         // The note where the text starts when there is one (20 down).
         padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        // The button under the note, in its column: the tile is no
+        // taller than the mark beside it.
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Text(
                     'No description yet.',
                     style: TextStyle(fontSize: 13, color: colors.mutedText),
                   ),
-                ),
-                Padding(
-                  // Level with the mark beside written text (20 down,
-                  // 16 in).
-                  padding: const EdgeInsets.only(right: 4),
-                  child: _Mark(project: widget.project),
-                ),
-              ],
-            ),
-            const Spacer(),
-            if (widget.onEdit case final onEdit?)
-              Align(
-                alignment: Alignment.bottomRight,
-                child: TextButton(
-                  onPressed: onEdit,
-                  child: const Text('Add description'),
-                ),
+                  if (widget.onEdit case final onEdit?)
+                    TextButton(
+                      onPressed: onEdit,
+                      child: const Text('Add description'),
+                    ),
+                ],
               ),
+            ),
+            Padding(
+              // Level with the mark beside written text (20 down,
+              // 16 in).
+              padding: const EdgeInsets.only(right: 4),
+              child: _Mark(project: widget.project),
+            ),
           ],
         ),
       );

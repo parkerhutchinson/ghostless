@@ -21,6 +21,7 @@ import '../widgets/undo_snack_bar.dart';
 import 'task.dart';
 import 'task_board.dart';
 import 'task_card.dart';
+import 'task_sort.dart';
 import 'form_buttons.dart';
 import 'task_editor.dart';
 import 'task_repository.dart';
@@ -642,6 +643,10 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
                         onToggleSubtask: widget.repo.toggleSubtask,
                         onMoveSubtask: widget.repo.moveSubtask,
                         projectId: widget.projectId,
+                        projectNames: (task) => [
+                          for (final p in widget.projects)
+                            if (task.multiHomes.contains(p.id)) p.name,
+                        ],
                         editingColumnId: _newColumnId,
                       ),
                     },
@@ -911,9 +916,13 @@ class _TaskList extends StatefulWidget {
     required this.onToggleSubtask,
     required this.onMoveSubtask,
     required this.projectId,
+    required this.projectNames,
     this.editingColumnId,
     this.showAssignee = true,
   });
+
+  /// The names in a task's Projects column (for sorting by it).
+  final List<String> Function(Task task) projectNames;
 
   /// The project shown (row expansion is kept per project).
   final String projectId;
@@ -986,11 +995,29 @@ class _TaskListState extends State<_TaskList> {
     String? beforeId,
   ) {
     final others = group.where((t) => t.id != dragged.id).toList();
+    // Sorted, the rows aren't in the board's order: a drop moves it to
+    // the section (its end), not between two rows.
+    if (_sort != null) beforeId = null;
     final index = beforeId == null
         ? others.length
         : others.indexWhere((t) => t.id == beforeId);
     widget.onMove(dragged, column.id, index);
   }
+
+  /// How each project's rows are sorted (its header's labels); none: the
+  /// board's order. Kept while the app runs, like collapsed sections.
+  final _sorts = <String, TaskSort>{};
+
+  TaskSort? get _sort => _sorts[widget.projectId];
+
+  void _sortBy(TaskSortColumn column) => setState(() {
+    switch (nextSort(_sort, column)) {
+      case final next?:
+        _sorts[widget.projectId] = next;
+      case null:
+        _sorts.remove(widget.projectId);
+    }
+  });
 
   /// Sections collapsed into their heading (rows hidden), per project.
   final _collapsed = <(String projectId, String columnId)>{};
@@ -1012,8 +1039,14 @@ class _TaskListState extends State<_TaskList> {
     // a row's height: the scrollbar's estimate of the whole list barely
     // changes as it scrolls (whole sections as items made it jump).
     final items = <_ListItem>[];
+    final profiles = ProfilesScope.maybeOf(context);
     for (final (i, column) in widget.columns.indexed) {
-      final group = tasks.where((t) => t.status == column.id).toList();
+      final group = sortTasks(
+        tasks.where((t) => t.status == column.id).toList(),
+        _sort,
+        assigneeName: (id) => profiles?.find(id)?.displayName,
+        projectNames: widget.projectNames,
+      );
       items.add(_ListItem(i, column, group, null));
       // Collapsed: just the heading.
       if (_collapsed.contains((widget.projectId, column.id))) continue;
@@ -1039,7 +1072,12 @@ class _TaskListState extends State<_TaskList> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TaskTable.header(context, showAssignee: widget.showAssignee),
+                  TaskTable.header(
+                    context,
+                    showAssignee: widget.showAssignee,
+                    sort: _sort,
+                    onSort: _sortBy,
+                  ),
                 ],
               ),
             ),
@@ -1388,7 +1426,9 @@ class _TaskListState extends State<_TaskList> {
                 ),
                 child: row,
               ),
-              if (candidates.any((t) => t?.id != task.id))
+              // Sorted, a drop goes to the section's end: no line between
+              // rows.
+              if (_sort == null && candidates.any((t) => t?.id != task.id))
                 const Positioned(
                   top: 0,
                   left: 0,

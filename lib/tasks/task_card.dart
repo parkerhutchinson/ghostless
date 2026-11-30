@@ -15,6 +15,7 @@ import 'label_colors.dart';
 import 'label_line.dart';
 import 'task.dart';
 import 'task_repository.dart';
+import 'task_sort.dart';
 import '../widgets/left_menu_button.dart';
 import '../widgets/truncated_text.dart';
 import '../files/arriving_file.dart';
@@ -199,7 +200,23 @@ abstract final class TaskTable {
       dueFlex = 3,
       tagsFlex = 3,
       projectsFlex = 3,
-      assigneeFlex = 3;
+      assigneeFlex = 3,
+      columnFlex = 3;
+
+  /// A column's share of the row. Beside a Column column (the Focus
+  /// view's list) the shares are counted in halves, and Projects gives
+  /// half of one (about 20px at that view's width) to the title.
+  static int flex(int base, {required bool showColumn}) =>
+      showColumn ? 2 * base : base;
+
+  /// The title's share (see [flex]): three shares more beside a
+  /// Column.
+  static int titleFlexFor({required bool showColumn}) =>
+      showColumn ? 2 * titleFlex + 6 : titleFlex;
+
+  /// Projects' share (see [flex]): half a share less beside a Column.
+  static int projectsFlexFor({required bool showColumn}) =>
+      showColumn ? 2 * projectsFlex - 1 : projectsFlex;
   static const gap = 12.0;
 
   /// Space between a column line and the content on each side of it: the
@@ -234,12 +251,81 @@ abstract final class TaskTable {
   /// starts at the far left: the checkbox is part of the title column.
   /// Without the Assignee column ([showAssignee] off) on a personal
   /// project, like its rows.
-  static Widget header(BuildContext context, {bool showAssignee = true}) {
+  /// With a Column column ([showColumn]) where rows come from different
+  /// boards (the Focus view's list).
+  ///
+  /// With [onSort], the labels (but Column) sort the rows: click one for
+  /// ascending, again for descending, again for off. The column sorting
+  /// shows a caret at its right, pointing the way it sorts; off shows
+  /// nothing. Each sorting label shades its whole cell on hover.
+  static Widget header(
+    BuildContext context, {
+    bool showAssignee = true,
+    bool showColumn = false,
+    TaskSort? sort,
+    ValueChanged<TaskSortColumn>? onSort,
+  }) => _TableHeader(
+    showAssignee: showAssignee,
+    showColumn: showColumn,
+    sort: sort,
+    onSort: onSort,
+  );
+}
+
+/// [TaskTable.header]: remembers which sorting label the pointer is over.
+class _TableHeader extends StatefulWidget {
+  const _TableHeader({
+    required this.showAssignee,
+    required this.showColumn,
+    required this.sort,
+    required this.onSort,
+  });
+  final bool showAssignee;
+  final bool showColumn;
+  final TaskSort? sort;
+  final ValueChanged<TaskSortColumn>? onSort;
+
+  @override
+  State<_TableHeader> createState() => _TableHeaderState();
+}
+
+class _TableHeaderState extends State<_TableHeader> {
+  TaskSortColumn? _hovered;
+
+  /// A hover shade stops this far past a cell's sides: just short of the
+  /// column lines (and the header's border), which sit
+  /// [TaskTable.cellPadding] out.
+  static const _reach = TaskTable.cellPadding - 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final _TableHeader(:showAssignee, :showColumn, :sort, :onSort) = widget;
     final style = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w600,
       color: context.colors.text,
     );
+    Widget label(
+      String text, [
+      TaskSortColumn? column,
+      bool caret = true,
+      double shadeRight = _reach,
+    ]) {
+      final plain = Text(text, style: style);
+      if (column == null || onSort == null) return plain;
+      return _SortLabel(
+        label: plain,
+        ascending: caret && sort?.column == column ? sort!.ascending : null,
+        onPressed: () => onSort(column),
+        hovered: _hovered == column,
+        onHover: (on) => setState(
+          () => _hovered = on ? column : (_hovered == column ? null : _hovered),
+        ),
+        shadeLeft: _reach,
+        shadeRight: shadeRight,
+      );
+    }
+
     // A DecoratedBox (not a Container), so the 1px border doesn't push the
     // labels out of line with the rows' columns. On the background color,
     // so it reads over a background image.
@@ -249,35 +335,144 @@ abstract final class TaskTable {
         border: Border.all(color: context.colors.cardBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: cellPadding),
+        padding: const EdgeInsets.symmetric(horizontal: TaskTable.cellPadding),
         child: SizedBox(
           height: 32,
           child: Row(
-            children: withLines(context, [
+            children: TaskTable.withLines(context, [
               Expanded(
-                flex: titleFlex,
-                child: Text('Title', style: style),
+                flex: TaskTable.titleFlexFor(showColumn: showColumn),
+                child: label('Title', TaskSortColumn.title),
               ),
+              if (showColumn)
+                Expanded(
+                  flex: TaskTable.flex(
+                    TaskTable.columnFlex,
+                    showColumn: showColumn,
+                  ),
+                  child: label('Column'),
+                ),
               if (showAssignee)
                 Expanded(
-                  flex: assigneeFlex,
-                  child: Text('Assignee', style: style),
+                  flex: TaskTable.flex(
+                    TaskTable.assigneeFlex,
+                    showColumn: showColumn,
+                  ),
+                  child: label('Assignee', TaskSortColumn.assignee),
                 ),
               Expanded(
-                flex: dueFlex,
-                child: Text('Due', style: style),
+                flex: TaskTable.flex(TaskTable.dueFlex, showColumn: showColumn),
+                child: label('Due', TaskSortColumn.due),
               ),
               Expanded(
-                flex: tagsFlex,
-                child: Text('Labels', style: style),
+                flex: TaskTable.flex(
+                  TaskTable.tagsFlex,
+                  showColumn: showColumn,
+                ),
+                child: label('Labels', TaskSortColumn.labels),
               ),
               Expanded(
-                flex: projectsFlex,
-                child: Text('Projects', style: style),
+                flex: TaskTable.projectsFlexFor(showColumn: showColumn),
+                // Its caret goes at the table's right edge (in the menu's
+                // space after it), and its shade runs to there, so the
+                // column reads as running to the edge, like the rows'.
+                child: label(
+                  'Projects',
+                  TaskSortColumn.projects,
+                  false,
+                  TaskTable.gap + TaskTable.menu + _reach,
+                ),
               ),
-              SizedBox(width: menu),
+              SizedBox(
+                width: TaskTable.menu,
+                child: onSort == null
+                    ? null
+                    : _SortLabel(
+                        label: const SizedBox.shrink(),
+                        ascending: sort?.column == TaskSortColumn.projects
+                            ? sort!.ascending
+                            : null,
+                        onPressed: () => onSort(TaskSortColumn.projects),
+                        // Part of Projects': hovering it shades Projects.
+                        hovered: false,
+                        onHover: (on) => setState(
+                          () => _hovered = on
+                              ? TaskSortColumn.projects
+                              : (_hovered == TaskSortColumn.projects
+                                    ? null
+                                    : _hovered),
+                        ),
+                      ),
+              ),
             ]),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A header label that sorts the rows ([TaskTable.header]): the whole
+/// cell is clickable, and while it sorts ([ascending] not null) a caret
+/// at the right points up (ascending) or down (descending). While
+/// [hovered], a shade fills the cell, reaching [shadeLeft] and
+/// [shadeRight] past its sides (to the column lines).
+class _SortLabel extends StatelessWidget {
+  const _SortLabel({
+    required this.label,
+    required this.ascending,
+    required this.onPressed,
+    required this.hovered,
+    required this.onHover,
+    this.shadeLeft = 0,
+    this.shadeRight = 0,
+  });
+  final Widget label;
+  final bool? ascending;
+  final VoidCallback onPressed;
+  final bool hovered;
+  final ValueChanged<bool> onHover;
+  final double shadeLeft;
+  final double shadeRight;
+
+  @override
+  Widget build(BuildContext context) {
+    final ascending = this.ascending;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => onHover(true),
+      onExit: (_) => onHover(false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [
+            if (hovered)
+              Positioned(
+                left: -shadeLeft,
+                right: -shadeRight,
+                // Inside the header's 1px border, which it would cover.
+                top: 1,
+                bottom: 1,
+                child: ColoredBox(color: context.colors.hover),
+              ),
+            Row(
+              children: [
+                Expanded(child: label),
+                if (ascending != null)
+                  Icon(
+                    ascending
+                        ? Symbols.keyboard_arrow_up
+                        : Symbols.keyboard_arrow_down,
+                    size: 16,
+                    color: context.colors.text,
+                    semanticLabel: ascending ? 'Ascending' : 'Descending',
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -303,7 +498,16 @@ class TaskRow extends StatefulWidget {
     this.onAssign,
     this.showAssignee = true,
     this.removeLabel = 'Remove from this project',
+    this.columns,
+    this.onMoveToColumn,
   });
+
+  /// The board's columns, for a Column cell showing which one it's in
+  /// (null: no Column cell; see [TaskTable.header]'s `showColumn`).
+  final List<TaskColumn>? columns;
+
+  /// Moves it to another column (picked in the Column cell).
+  final ValueChanged<String>? onMoveToColumn;
 
   /// The ⋯ menu's name for [onRemoveFromProject] ("Remove from Focus" on
   /// the Focus view's list).
@@ -378,7 +582,9 @@ class _TaskRowState extends State<TaskRow> {
                     // The checkbox is inside the title column, so the
                     // header's "Title" sits above it.
                     Expanded(
-                      flex: TaskTable.titleFlex,
+                      flex: TaskTable.titleFlexFor(
+                        showColumn: widget.columns != null,
+                      ),
                       child: Row(
                         spacing: TaskTable.titleGap,
                         children: [
@@ -434,9 +640,27 @@ class _TaskRowState extends State<TaskRow> {
                         ],
                       ),
                     ),
+                    if (widget.columns case final columns?)
+                      Expanded(
+                        flex: TaskTable.flex(
+                          TaskTable.columnFlex,
+                          showColumn: widget.columns != null,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _ColumnLabel(
+                            columns: columns,
+                            status: task.status,
+                            onChanged: widget.onMoveToColumn,
+                          ),
+                        ),
+                      ),
                     if (widget.showAssignee)
                       Expanded(
-                        flex: TaskTable.assigneeFlex,
+                        flex: TaskTable.flex(
+                          TaskTable.assigneeFlex,
+                          showColumn: widget.columns != null,
+                        ),
                         child: _AssigneeLabel(
                           assigneeId: task.assigneeId,
                           onChanged: widget.onAssign,
@@ -444,7 +668,10 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     // A date too long for the column ends in "…".
                     Expanded(
-                      flex: TaskTable.dueFlex,
+                      flex: TaskTable.flex(
+                        TaskTable.dueFlex,
+                        showColumn: widget.columns != null,
+                      ),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: task.dueDate == null
@@ -453,7 +680,10 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     ),
                     Expanded(
-                      flex: TaskTable.tagsFlex,
+                      flex: TaskTable.flex(
+                        TaskTable.tagsFlex,
+                        showColumn: widget.columns != null,
+                      ),
                       // One line: as many as fit, then "+N"; hovering
                       // shows them all.
                       child: Padding(
@@ -468,7 +698,9 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     ),
                     Expanded(
-                      flex: TaskTable.projectsFlex,
+                      flex: TaskTable.projectsFlexFor(
+                        showColumn: widget.columns != null,
+                      ),
                       // Like the labels: one line, as many as fit, then
                       // "+N"; hovering shows them all. Only one, too long:
                       // its name ends in "…".
@@ -1259,6 +1491,67 @@ class _BranchPainter extends CustomPainter {
 
 /// The list view's Assignee cell: the avatar button (see
 /// [AssigneeButton]) and their name ("…" when the name is too long).
+/// The Column cell: the column the task is in, with a menu of the
+/// board's columns to move it to another (when [onChanged] is set).
+class _ColumnLabel extends StatelessWidget {
+  const _ColumnLabel({
+    required this.columns,
+    required this.status,
+    this.onChanged,
+  });
+  final List<TaskColumn> columns;
+  final String status;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (columns.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    // A status this board doesn't have shows in its first column.
+    final current =
+        columns.where((c) => c.id == status).firstOrNull ?? columns.first;
+    final onChanged = this.onChanged;
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 2,
+      children: [
+        Flexible(
+          child: TruncatedText(
+            current.title,
+            style: TextStyle(fontSize: 12, color: colors.text),
+          ),
+        ),
+        if (onChanged != null)
+          Icon(Symbols.expand_more, size: 16, color: colors.text),
+      ],
+    );
+    if (onChanged == null) return label;
+    return MenuAnchor(
+      menuChildren: [
+        for (final c in columns)
+          MenuItemButton(
+            onPressed: c.id == current.id ? null : () => onChanged(c.id),
+            trailingIcon: c.id == current.id
+                ? Icon(Symbols.check, size: 16, color: colors.text)
+                : null,
+            child: Text(c.title, style: const TextStyle(fontSize: 13)),
+          ),
+      ],
+      builder: (context, menu, _) => TextButton(
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        style: TextButton.styleFrom(
+          foregroundColor: colors.text,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          minimumSize: const Size(0, 26),
+          fixedSize: const Size.fromHeight(26),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: label,
+      ),
+    );
+  }
+}
+
 class _AssigneeLabel extends StatelessWidget {
   const _AssigneeLabel({required this.assigneeId, this.onChanged});
   final String? assigneeId;
