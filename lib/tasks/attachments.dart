@@ -10,6 +10,7 @@ import '../app_theme.dart';
 import 'form_buttons.dart';
 import 'task.dart';
 import '../files/arriving_file.dart';
+import '../widgets/slide_switcher.dart';
 
 /// Opens [file] in its own app (a PDF in Preview, say).
 Future<void> openInDefaultApp(File file) => launchUrl(Uri.file(file.path));
@@ -358,8 +359,95 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
 
   bool get _many => widget.images.length > 1;
 
-  void _step(int by) =>
-      setState(() => _index = (_index + by) % widget.images.length);
+  /// Steps taken (Next +1, Previous -1, not wrapping round), so a step
+  /// back slides the reverse way even past the first or last picture.
+  int _position = 0;
+
+  void _step(int by) {
+    setState(() {
+      _position += by;
+      _index = (_index + by) % widget.images.length;
+    });
+    _loadAround();
+  }
+
+  /// Pictures are decoded at most the window's size in pixels (a big
+  /// photo at full size takes tens of MB, and a few of those overflow
+  /// Flutter's image cache, so they'd decode again, popping in).
+  Size? _decodeSize;
+
+  /// Each picture loaded so far, held in memory while the viewer is open
+  /// (a listener keeps it live in the image cache), so stepping back to
+  /// one shows it at once instead of decoding it again.
+  final _loaded = <String, (ImageStream, ImageStreamListener)>{};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = _windowPixels();
+    if (size != _decodeSize) {
+      // A new size is a new decode: let go of the old ones.
+      _decodeSize = size;
+      _release();
+    }
+    _loadAround();
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  void _release() {
+    for (final (stream, listener) in _loaded.values) {
+      stream.removeListener(listener);
+    }
+    _loaded.clear();
+  }
+
+  Size _windowPixels() =>
+      MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+
+  ImageProvider _provider(Attachment image) {
+    final size = _decodeSize ??= _windowPixels();
+    return ResizeImage(
+      FileImage(widget.fileOf(image)),
+      width: size.width.ceil(),
+      height: size.height.ceil(),
+      // Fits inside the window (keeping its shape); never enlarged.
+      policy: ResizeImagePolicy.fit,
+      allowUpscaling: false,
+    );
+  }
+
+  /// Loads (and keeps) the picture shown and the ones either side, so
+  /// the next one is ready to slide in rather than appearing partway
+  /// through.
+  void _loadAround() {
+    final n = widget.images.length;
+    for (final i in {_index, (_index + 1) % n, (_index - 1 + n) % n}) {
+      _keep(widget.images[i]);
+    }
+  }
+
+  void _keep(Attachment image) {
+    if (_loaded.containsKey(image.file)) return;
+    // Not here yet (still arriving from storage): tried again later.
+    if (!widget.fileOf(image).existsSync()) return;
+    final stream = _provider(image)
+        .resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (_, _) {},
+      onError: (_, _) {
+        stream.removeListener(listener);
+        _loaded.remove(image.file);
+      },
+    );
+    stream.addListener(listener);
+    _loaded[image.file] = (stream, listener);
+  }
 
   Widget _button(String tooltip, IconData icon, VoidCallback onPressed) =>
       Tooltip(
@@ -406,23 +494,38 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
             Positioned.fill(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(72, 64, 72, 40),
-                child: Center(
-                  child: GestureDetector(
-                    // Clicking the picture itself keeps it open.
-                    onTap: () {},
-                    child: ClipRRect(
-                      borderRadius: formRadius,
-                      child: ArrivingFile(
-                        file: file,
-                        builder: (context) => Image.file(
-                          file,
-                          key: ValueKey(image.file),
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.medium,
-                          errorBuilder: (_, _, _) => Icon(
-                            Symbols.broken_image,
-                            size: 48,
-                            color: context.colors.mutedText,
+                // Stepping: the old picture slides out the way you went
+                // and the new one slides in behind it, like the Focus
+                // timer's task line but sideways and fading; cut off at
+                // the pictures' area.
+                child: ClipRect(
+                  child: SlideSwitcher(
+                    axis: Axis.horizontal,
+                    // Fading out as it leaves, in as it comes.
+                    fade: true,
+                    slideKey: ValueKey(_index),
+                    order: _position,
+                    child: Center(
+                      child: GestureDetector(
+                        // Clicking the picture itself keeps it open.
+                        onTap: () {},
+                        child: ClipRRect(
+                          borderRadius: formRadius,
+                          child: ArrivingFile(
+                            file: file,
+                            builder: (context) => Image(
+                              image: _provider(image),
+                              key: ValueKey(image.file),
+                              // Shown at once when loaded (see _loaded).
+                              gaplessPlayback: true,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.medium,
+                              errorBuilder: (_, _, _) => Icon(
+                                Symbols.broken_image,
+                                size: 48,
+                                color: context.colors.mutedText,
+                              ),
+                            ),
                           ),
                         ),
                       ),

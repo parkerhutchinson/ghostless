@@ -31,7 +31,7 @@ const _pagePadding = 24.0;
 /// How far the list's scroll view reaches into the page's right margin:
 /// the 8px scrollbar (2px in from its box's edge) sits centred in it.
 const _scrollbarReach = 18.0;
-const _maxWidth = 1250.0; // TRYING: the list view's width (was 960)
+const _maxWidth = 1000.0;
 
 /// The Focus view: a form to set up a session (its length and the tasks,
 /// assigned to them, to get through), and under it those tasks, checked

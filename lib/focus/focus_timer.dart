@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/scheduler.dart';
+import '../widgets/slide_switcher.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -326,7 +327,7 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
     // the new one slides up from below, both at once (no fade).
     // Done itself stays put.
     final line = ClipRect(
-      child: _SlideUp(
+      child: SlideSwitcher(
         slideKey: key,
         // Where it is in the list (all done: after the last), so
         // unchecking one (an earlier one comes back) runs it in reverse.
@@ -495,101 +496,4 @@ class _FillPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FillPainter old) =>
       old.progress != progress || old.inset != inset || old.color != color;
-}
-
-/// Swaps [child] when [slideKey] changes: the old one slides up and out
-/// while the new one slides up from below, both at once, each filling
-/// the area (cut off at its edges by a clip around it). No fade. Going
-/// back (a lower [order]: a task unchecked), it runs in reverse: the old
-/// one slides down and out, the new one down from above.
-///
-/// Like `FadeInView`, it starts after the frame that brings the new
-/// child (completing a task rebuilds a lot) and each frame moves it on
-/// by at most a 60fps frame's worth, so slow first frames slow it down
-/// instead of skipping the old one's way out.
-class _SlideUp extends StatefulWidget {
-  const _SlideUp({
-    required this.slideKey,
-    required this.order,
-    required this.child,
-  });
-  final Key slideKey;
-  final int order;
-  final Widget child;
-
-  @override
-  State<_SlideUp> createState() => _SlideUpState();
-}
-
-class _SlideUpState extends State<_SlideUp>
-    with SingleTickerProviderStateMixin {
-  static const _duration = Duration(milliseconds: 320);
-  static const _maxStep = Duration(microseconds: 16667);
-
-  late final Ticker _ticker = createTicker(_tick);
-  Widget? _old;
-  double _t = 1;
-
-  /// Running in reverse (down): going back to an earlier one.
-  bool _back = false;
-  Duration? _last;
-
-  @override
-  void didUpdateWidget(_SlideUp old) {
-    super.didUpdateWidget(old);
-    if (old.slideKey == widget.slideKey) return;
-    _old = old.child;
-    _back = widget.order < old.order;
-    _t = 0;
-    _last = null;
-    _ticker.stop();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_ticker.isActive) _ticker.start();
-    });
-  }
-
-  void _tick(Duration elapsed) {
-    final last = _last;
-    _last = elapsed;
-    if (last == null) return; // The first tick: no time has passed yet.
-    final step = elapsed - last;
-    final capped = step > _maxStep ? _maxStep : step;
-    setState(() {
-      _t = (_t + capped.inMicroseconds / _duration.inMicroseconds).clamp(
-        0.0,
-        1.0,
-      );
-      if (_t >= 1) {
-        _old = null;
-        _ticker.stop();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final old = _old;
-    final p = Curves.easeOutCubic.transform(_t);
-    final dir = _back ? -1.0 : 1.0;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (old != null)
-          FractionalTranslation(
-            translation: Offset(0, -p * dir),
-            child: KeyedSubtree(key: const ValueKey('old'), child: old),
-          ),
-        FractionalTranslation(
-          translation: Offset(0, old == null ? 0 : (1 - p) * dir),
-          child: KeyedSubtree(key: widget.slideKey, child: widget.child),
-        ),
-      ],
-    );
-  }
 }
