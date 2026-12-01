@@ -376,9 +376,11 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
   /// Flutter's image cache, so they'd decode again, popping in).
   Size? _decodeSize;
 
-  /// Each picture loaded so far, held in memory while the viewer is open
-  /// (a listener keeps it live in the image cache), so stepping back to
-  /// one shows it at once instead of decoding it again.
+  /// The pictures near the one shown ([_reach] either side), held in
+  /// memory (a listener keeps each live in the image cache) so stepping
+  /// to one shows it at once instead of decoding it as it slides in.
+  /// Pictures further away are let go, so a task with many images holds
+  /// only a few at a time.
   final _loaded = <String, (ImageStream, ImageStreamListener)>{};
 
   @override
@@ -421,13 +423,24 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
     );
   }
 
-  /// Loads (and keeps) the picture shown and the ones either side, so
-  /// the next one is ready to slide in rather than appearing partway
-  /// through.
+  /// How many pictures either side of the one shown are kept loaded.
+  static const _reach = 2;
+
+  /// Loads (and keeps) the picture shown and the ones near it, so the
+  /// next one is ready to slide in rather than appearing partway
+  /// through, and lets go of the rest.
   void _loadAround() {
     final n = widget.images.length;
-    for (final i in {_index, (_index + 1) % n, (_index - 1 + n) % n}) {
-      _keep(widget.images[i]);
+    final near = {
+      for (var d = -_reach; d <= _reach; d++)
+        widget.images[((_index + d) % n + n) % n].file,
+    };
+    for (final file in _loaded.keys.where((f) => !near.contains(f)).toList()) {
+      final (stream, listener) = _loaded.remove(file)!;
+      stream.removeListener(listener);
+    }
+    for (final image in widget.images) {
+      if (near.contains(image.file)) _keep(image);
     }
   }
 
