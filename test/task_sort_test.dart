@@ -32,20 +32,6 @@ List<String> _ids(List<Task> tasks, TaskSort? sort) => [
 ];
 
 void main() {
-  test('clicking a header: off, ascending, descending, off', () {
-    const c = TaskSortColumn.title;
-    final asc = nextSort(null, c);
-    expect(asc, (column: c, ascending: true));
-    final desc = nextSort(asc, c);
-    expect(desc, (column: c, ascending: false));
-    expect(nextSort(desc, c), isNull);
-    // Another column starts ascending.
-    expect(nextSort(desc, TaskSortColumn.due), (
-      column: TaskSortColumn.due,
-      ascending: true,
-    ));
-  });
-
   test('off keeps the board order', () {
     final tasks = [_t('2', title: 'b'), _t('1', title: 'a')];
     expect(_ids(tasks, null), ['2', '1']);

@@ -15,7 +15,6 @@ import 'label_colors.dart';
 import 'label_line.dart';
 import 'task.dart';
 import 'task_repository.dart';
-import 'task_sort.dart';
 import '../widgets/left_menu_button.dart';
 import '../widgets/truncated_text.dart';
 import '../files/arriving_file.dart';
@@ -253,79 +252,17 @@ abstract final class TaskTable {
   /// project, like its rows.
   /// With a Column column ([showColumn]) where rows come from different
   /// boards (the Focus view's list).
-  ///
-  /// With [onSort], the labels (but Column) sort the rows: click one for
-  /// ascending, again for descending, again for off. The column sorting
-  /// shows a caret at its right, pointing the way it sorts; off shows
-  /// nothing. Each sorting label shades its whole cell on hover.
   static Widget header(
     BuildContext context, {
     bool showAssignee = true,
     bool showColumn = false,
-    TaskSort? sort,
-    ValueChanged<TaskSortColumn>? onSort,
-  }) => _TableHeader(
-    showAssignee: showAssignee,
-    showColumn: showColumn,
-    sort: sort,
-    onSort: onSort,
-  );
-}
-
-/// [TaskTable.header]: remembers which sorting label the pointer is over.
-class _TableHeader extends StatefulWidget {
-  const _TableHeader({
-    required this.showAssignee,
-    required this.showColumn,
-    required this.sort,
-    required this.onSort,
-  });
-  final bool showAssignee;
-  final bool showColumn;
-  final TaskSort? sort;
-  final ValueChanged<TaskSortColumn>? onSort;
-
-  @override
-  State<_TableHeader> createState() => _TableHeaderState();
-}
-
-class _TableHeaderState extends State<_TableHeader> {
-  TaskSortColumn? _hovered;
-
-  /// A hover shade stops this far past a cell's sides: just short of the
-  /// column lines (and the header's border), which sit
-  /// [TaskTable.cellPadding] out.
-  static const _reach = TaskTable.cellPadding - 1;
-
-  @override
-  Widget build(BuildContext context) {
-    final _TableHeader(:showAssignee, :showColumn, :sort, :onSort) = widget;
+  }) {
     final style = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w600,
       color: context.colors.text,
     );
-    Widget label(
-      String text, [
-      TaskSortColumn? column,
-      bool caret = true,
-      double shadeRight = _reach,
-    ]) {
-      final plain = Text(text, style: style);
-      if (column == null || onSort == null) return plain;
-      return _SortLabel(
-        label: plain,
-        ascending: caret && sort?.column == column ? sort!.ascending : null,
-        onPressed: () => onSort(column),
-        hovered: _hovered == column,
-        onHover: (on) => setState(
-          () => _hovered = on ? column : (_hovered == column ? null : _hovered),
-        ),
-        shadeLeft: _reach,
-        shadeRight: shadeRight,
-      );
-    }
-
+    Widget label(String text) => Text(text, style: style);
     // A DecoratedBox (not a Container), so the 1px border doesn't push the
     // labels out of line with the rows' columns. On the background color,
     // so it reads over a background image.
@@ -335,144 +272,40 @@ class _TableHeaderState extends State<_TableHeader> {
         border: Border.all(color: context.colors.cardBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: TaskTable.cellPadding),
+        padding: const EdgeInsets.symmetric(horizontal: cellPadding),
         child: SizedBox(
           height: 32,
           child: Row(
-            children: TaskTable.withLines(context, [
+            children: withLines(context, [
               Expanded(
-                flex: TaskTable.titleFlexFor(showColumn: showColumn),
-                child: label('Title', TaskSortColumn.title),
+                flex: titleFlexFor(showColumn: showColumn),
+                child: label('Title'),
               ),
               if (showColumn)
                 Expanded(
-                  flex: TaskTable.flex(
-                    TaskTable.columnFlex,
-                    showColumn: showColumn,
-                  ),
+                  flex: flex(columnFlex, showColumn: showColumn),
                   child: label('Column'),
                 ),
               if (showAssignee)
                 Expanded(
-                  flex: TaskTable.flex(
-                    TaskTable.assigneeFlex,
-                    showColumn: showColumn,
-                  ),
-                  child: label('Assignee', TaskSortColumn.assignee),
+                  flex: flex(assigneeFlex, showColumn: showColumn),
+                  child: label('Assignee'),
                 ),
               Expanded(
-                flex: TaskTable.flex(TaskTable.dueFlex, showColumn: showColumn),
-                child: label('Due', TaskSortColumn.due),
+                flex: flex(dueFlex, showColumn: showColumn),
+                child: label('Due'),
               ),
               Expanded(
-                flex: TaskTable.flex(
-                  TaskTable.tagsFlex,
-                  showColumn: showColumn,
-                ),
-                child: label('Labels', TaskSortColumn.labels),
+                flex: flex(tagsFlex, showColumn: showColumn),
+                child: label('Labels'),
               ),
               Expanded(
-                flex: TaskTable.projectsFlexFor(showColumn: showColumn),
-                // Its caret goes at the table's right edge (in the menu's
-                // space after it), and its shade runs to there, so the
-                // column reads as running to the edge, like the rows'.
-                child: label(
-                  'Projects',
-                  TaskSortColumn.projects,
-                  false,
-                  TaskTable.gap + TaskTable.menu + _reach,
-                ),
+                flex: projectsFlexFor(showColumn: showColumn),
+                child: label('Projects'),
               ),
-              SizedBox(
-                width: TaskTable.menu,
-                child: onSort == null
-                    ? null
-                    : _SortLabel(
-                        label: const SizedBox.shrink(),
-                        ascending: sort?.column == TaskSortColumn.projects
-                            ? sort!.ascending
-                            : null,
-                        onPressed: () => onSort(TaskSortColumn.projects),
-                        // Part of Projects': hovering it shades Projects.
-                        hovered: false,
-                        onHover: (on) => setState(
-                          () => _hovered = on
-                              ? TaskSortColumn.projects
-                              : (_hovered == TaskSortColumn.projects
-                                    ? null
-                                    : _hovered),
-                        ),
-                      ),
-              ),
+              const SizedBox(width: menu),
             ]),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A header label that sorts the rows ([TaskTable.header]): the whole
-/// cell is clickable, and while it sorts ([ascending] not null) a caret
-/// at the right points up (ascending) or down (descending). While
-/// [hovered], a shade fills the cell, reaching [shadeLeft] and
-/// [shadeRight] past its sides (to the column lines).
-class _SortLabel extends StatelessWidget {
-  const _SortLabel({
-    required this.label,
-    required this.ascending,
-    required this.onPressed,
-    required this.hovered,
-    required this.onHover,
-    this.shadeLeft = 0,
-    this.shadeRight = 0,
-  });
-  final Widget label;
-  final bool? ascending;
-  final VoidCallback onPressed;
-  final bool hovered;
-  final ValueChanged<bool> onHover;
-  final double shadeLeft;
-  final double shadeRight;
-
-  @override
-  Widget build(BuildContext context) {
-    final ascending = this.ascending;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => onHover(true),
-      onExit: (_) => onHover(false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: Stack(
-          clipBehavior: Clip.none,
-          fit: StackFit.expand,
-          children: [
-            if (hovered)
-              Positioned(
-                left: -shadeLeft,
-                right: -shadeRight,
-                // Inside the header's 1px border, which it would cover.
-                top: 1,
-                bottom: 1,
-                child: ColoredBox(color: context.colors.hover),
-              ),
-            Row(
-              children: [
-                Expanded(child: label),
-                if (ascending != null)
-                  Icon(
-                    ascending
-                        ? Symbols.keyboard_arrow_up
-                        : Symbols.keyboard_arrow_down,
-                    size: 16,
-                    color: context.colors.text,
-                    semanticLabel: ascending ? 'Ascending' : 'Descending',
-                  ),
-              ],
-            ),
-          ],
         ),
       ),
     );

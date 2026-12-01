@@ -9,10 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_theme.dart';
+import '../profiles/profiles_scope.dart';
 import '../widgets/frosted_bar.dart';
 import 'task.dart';
 import 'task_editor.dart' show taskEditorWidth;
 import 'task_repository.dart';
+import 'task_sort.dart';
 import 'tasks_page.dart' show TaskCardBuilder;
 import '../widgets/bottom_fade.dart';
 import '../widgets/left_menu_button.dart';
@@ -46,7 +48,16 @@ class TaskBoard extends StatelessWidget {
     required this.onAddColumn,
     this.editingColumnId,
     this.openTask,
+    required this.projectNames,
+    this.sort,
   });
+
+  /// How every column's cards are sorted (the header's sort button);
+  /// null keeps the board's order.
+  final TaskSort? sort;
+
+  /// The names in a task's Projects (for sorting by them).
+  final List<String> Function(Task task) projectNames;
 
   /// The task open in the form: its column scrolls to show its card
   /// (opened from a reminder, search or Activity, it may be out of view).
@@ -97,6 +108,8 @@ class TaskBoard extends StatelessWidget {
               accepts: (c) => c.id != column.id,
               onDrop: (c) => _dropColumn(c, i),
               child: _BoardColumn(
+                sort: sort,
+                projectNames: projectNames,
                 column: column,
                 tasks: tasks.where((t) => t.status == column.id).toList(),
                 repo: repo,
@@ -225,7 +238,14 @@ class _BoardColumn extends StatelessWidget {
     required this.onDelete,
     required this.startEditing,
     required this.openTask,
+    required this.sort,
+    required this.projectNames,
   });
+
+  /// How the column's cards are sorted (the whole board's sort); null
+  /// keeps the board's order.
+  final TaskSort? sort;
+  final List<String> Function(Task task) projectNames;
 
   final ValueListenable<String?>? openTask;
   final TaskColumn column;
@@ -241,7 +261,10 @@ class _BoardColumn extends StatelessWidget {
   final bool startEditing;
 
   /// Drops [dragged] just before [beforeId], or at the end when null.
+  /// While the column is sorted, there's no "before": it goes at the end
+  /// of the board's order and shows in its sorted place.
   void _drop(Task dragged, String? beforeId) {
+    if (sort != null) beforeId = null;
     final others = tasks.where((t) => t.id != dragged.id).toList();
     final index = beforeId == null
         ? others.length
@@ -351,7 +374,7 @@ class _BoardColumn extends StatelessWidget {
                           child: RepaintBoundary(
                             child: _CardList(
                               controller: controller,
-                              tasks: tasks,
+                              tasks: _sorted(context),
                               slot: _cardSlot,
                               openTask: openTask,
                               trailing: [
@@ -375,6 +398,17 @@ class _BoardColumn extends StatelessWidget {
     );
   }
 
+  /// The cards in the column's sort (as they are when it has none).
+  List<Task> _sorted(BuildContext context) {
+    final profiles = ProfilesScope.maybeOf(context);
+    return sortTasks(
+      tasks,
+      sort,
+      assigneeName: (id) => profiles?.find(id)?.displayName,
+      projectNames: projectNames,
+    );
+  }
+
   Widget _cardSlot(Task task) {
     return DragTarget<Task>(
       key: ValueKey(task.id),
@@ -388,7 +422,9 @@ class _BoardColumn extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (candidates.isNotEmpty) const _DropIndicator(),
+              // No line between cards while sorted: a drop goes where the
+              // sort puts it.
+              if (candidates.isNotEmpty && sort == null) const _DropIndicator(),
               Draggable<Task>(
                 data: task,
                 feedback: SizedBox(
@@ -595,6 +631,151 @@ class _ColumnHeaderState extends State<ColumnHeader> {
   }
 }
 
+/// The board's sort button, in the page header left of the view switcher:
+/// a menu of
+/// what to sort every column by, each with its three settings at the
+/// right (ascending, descending, off).
+class BoardSortButton extends StatelessWidget {
+  const BoardSortButton({super.key, required this.sort, required this.onSort});
+  final TaskSort? sort;
+  final ValueChanged<TaskSort?> onSort;
+
+  static const _fields = [
+    (TaskSortColumn.title, 'Title'),
+    (TaskSortColumn.assignee, 'Assignee'),
+    (TaskSortColumn.due, 'Due'),
+    (TaskSortColumn.labels, 'Labels'),
+    (TaskSortColumn.projects, 'Projects'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final current = sort;
+    final name = current == null
+        ? null
+        : _fields.firstWhere((f) => f.$1 == current.column).$2;
+    final scheme = Theme.of(context).colorScheme;
+    return LeftMenuButton<({TaskSort? sort})>(
+      // Fades in and out, no growing open.
+      fade: true,
+      tooltip: name == null ? 'Sort' : 'Sorted by $name',
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      // A square like the search button (border, the background color);
+      // while sorted, on the accent (like the setting in effect in its
+      // menu), so it shows at a glance.
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(32),
+        minimumSize: const Size.square(32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: current == null
+            ? context.colors.surface
+            : scheme.primary,
+        side: BorderSide(color: context.colors.cardBorder),
+        shape: formShape,
+      ),
+      icon: Icon(
+        Symbols.swap_vert,
+        color: current == null ? context.colors.text : scheme.onPrimary,
+      ),
+      // Picks apply at once and the menu stays open; it closes only on a
+      // click outside it.
+      onSelected: (_) {},
+      itemBuilder: (_) {
+        // What the open menu shows as in effect, as picks change it.
+        final live = ValueNotifier(current);
+        void pick(TaskSort? sort) {
+          live.value = sort;
+          onSort(sort);
+        }
+
+        return [
+          for (final (field, label) in _fields)
+            PopupMenuItem(
+              // The row itself does nothing; its buttons pick.
+              enabled: false,
+              height: 36,
+              // A disabled item dims its icons; these stay at full strength.
+              child: IconTheme.merge(
+                data: const IconThemeData(opacity: 1),
+                child: ValueListenableBuilder(
+                  valueListenable: live,
+                  builder: (_, sort, _) => _SortRow(
+                    field: field,
+                    label: label,
+                    sort: sort,
+                    onPick: pick,
+                  ),
+                ),
+              ),
+            ),
+        ];
+      },
+    );
+  }
+}
+
+/// One field in the sort menu: its name, then ascending, descending and
+/// off; the one in effect is highlighted.
+class _SortRow extends StatelessWidget {
+  const _SortRow({
+    required this.field,
+    required this.label,
+    required this.sort,
+    required this.onPick,
+  });
+  final TaskSortColumn field;
+  final String label;
+  final TaskSort? sort;
+  final ValueChanged<TaskSort?> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final on = sort?.column == field;
+    final scheme = Theme.of(context).colorScheme;
+    Widget choice(String tip, IconData icon, bool selected, TaskSort? pick) =>
+        IconButton(
+          tooltip: tip,
+          iconSize: 16,
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(
+            fixedSize: const Size(26, 26),
+            minimumSize: const Size(26, 26),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            // The setting in effect: on the accent, in the accent's text
+            // color (dark, or light on a very dark accent).
+            backgroundColor: selected ? scheme.primary : Colors.transparent,
+          ),
+          onPressed: () => onPick(pick),
+          icon: Icon(
+            icon,
+            color: selected ? scheme.onPrimary : colors.mutedText,
+          ),
+        );
+    return Row(
+      spacing: 2,
+      children: [
+        Expanded(
+          child: Text(label, style: TextStyle(color: colors.text)),
+        ),
+        const SizedBox(width: 10),
+        choice('Ascending', Symbols.arrow_upward, on && sort!.ascending, (
+          column: field,
+          ascending: true,
+        )),
+        choice('Descending', Symbols.arrow_downward, on && !sort!.ascending, (
+          column: field,
+          ascending: false,
+        )),
+        // Off for this field: turns the sort off if it's this one,
+        // otherwise leaves the other field's sort as it is.
+        choice('Off', Symbols.block, !on, on ? null : sort),
+      ],
+    );
+  }
+}
+
 /// A column heading's + and ⋯: no tile until hovered (or pressed), then
 /// the count's shade beside them, with no tint over it.
 ButtonStyle headerButtonFill(BuildContext context) => ButtonStyle(
@@ -706,9 +887,7 @@ class _PanelScrollState extends State<_PanelScroll> {
         fit: OverflowBoxFit.deferToChild,
         child: ScrollConfiguration(
           // Replaces the automatic scrollbar with the one below.
-          behavior: ScrollConfiguration.of(
-            context,
-          ).copyWith(scrollbars: false),
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: Scrollbar(
             controller: _controller,
             // Shows only while the column scrolls: not on hovering where

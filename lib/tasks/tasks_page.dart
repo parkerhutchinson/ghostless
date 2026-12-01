@@ -124,6 +124,10 @@ class TasksPage extends StatefulWidget {
 
 class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
   late TaskView _view = widget.view;
+
+  /// Each project's sort, for its board and list alike, while the app is
+  /// open (not saved); none keeps the board's order.
+  final _sorts = <String, TaskSort?>{};
   late final Stream<List<Task>> _tasks = widget.repo.watch();
 
   /// The tasks as they were when the page opened: the stream's first
@@ -536,6 +540,12 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
               view: _view,
               onViewChanged: _switchView,
               onSearch: widget.onSearch,
+              // Sorts every column of the board, or every section of the
+              // list (the same sort for both).
+              sort: _sorts[widget.projectId],
+              onSort: _view == TaskView.dashboard
+                  ? null
+                  : (sort) => setState(() => _sorts[widget.projectId] = sort),
               favorite: widget.favorite,
               onToggleFavorite: widget.onToggleFavorite,
               // A shared project's status, after the star (none on a
@@ -619,9 +629,15 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
                         onAddColumn: _addColumn,
                         editingColumnId: _newColumnId,
                         openTask: _openTask,
+                        projectNames: (task) => [
+                          for (final p in widget.projects)
+                            if (task.multiHomes.contains(p.id)) p.name,
+                        ],
+                        sort: _sorts[widget.projectId],
                       ),
                       TaskView.list => _TaskList(
                         key: ValueKey(widget.projectId),
+                        sort: _sorts[widget.projectId],
                         tasks: tasks,
                         openTask: _openTask,
                         showAssignee: _showAssignee,
@@ -737,7 +753,14 @@ class _Header extends StatelessWidget {
     this.onToggleFavorite,
     this.status,
     this.onStatus,
+    this.sort,
+    this.onSort,
   });
+
+  /// The project's sort, and setting it from the sort button left of the
+  /// view switcher (no button without [onSort]: not on the dashboard).
+  final TaskSort? sort;
+  final ValueChanged<TaskSort?>? onSort;
 
   /// The project's status, shown after the star; [onStatus] opens its
   /// updates (null: not shown, as on a personal project).
@@ -851,6 +874,9 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          // The board's sort, left of the view switcher.
+          if (onSort case final onSort?)
+            BoardSortButton(sort: sort, onSort: onSort),
           SlidingToggle<TaskView>(
             segments: const [
               ToggleSegment(
@@ -917,12 +943,17 @@ class _TaskList extends StatefulWidget {
     required this.onMoveSubtask,
     required this.projectId,
     required this.projectNames,
+    this.sort,
     this.editingColumnId,
     this.showAssignee = true,
   });
 
   /// The names in a task's Projects column (for sorting by it).
   final List<String> Function(Task task) projectNames;
+
+  /// How each section's rows are sorted (the page header's sort button,
+  /// shared with the board); null keeps the board's order.
+  final TaskSort? sort;
 
   /// The project shown (row expansion is kept per project).
   final String projectId;
@@ -1004,20 +1035,9 @@ class _TaskListState extends State<_TaskList> {
     widget.onMove(dragged, column.id, index);
   }
 
-  /// How each project's rows are sorted (its header's labels); none: the
-  /// board's order. Kept while the app runs, like collapsed sections.
-  final _sorts = <String, TaskSort>{};
-
-  TaskSort? get _sort => _sorts[widget.projectId];
-
-  void _sortBy(TaskSortColumn column) => setState(() {
-    switch (nextSort(_sort, column)) {
-      case final next?:
-        _sorts[widget.projectId] = next;
-      case null:
-        _sorts.remove(widget.projectId);
-    }
-  });
+  /// How the rows are sorted (the header's sort button); none: the
+  /// board's order.
+  TaskSort? get _sort => widget.sort;
 
   /// Sections collapsed into their heading (rows hidden), per project.
   final _collapsed = <(String projectId, String columnId)>{};
@@ -1072,12 +1092,7 @@ class _TaskListState extends State<_TaskList> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TaskTable.header(
-                    context,
-                    showAssignee: widget.showAssignee,
-                    sort: _sort,
-                    onSort: _sortBy,
-                  ),
+                  TaskTable.header(context, showAssignee: widget.showAssignee),
                 ],
               ),
             ),

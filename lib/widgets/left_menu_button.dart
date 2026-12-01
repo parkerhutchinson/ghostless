@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../app_theme.dart';
+
 /// A ⋯ button whose menu always opens to the left: the menu's right edge
 /// lines up with the button's, and it grows out from that corner.
 ///
@@ -20,7 +22,12 @@ class LeftMenuButton<T> extends StatelessWidget {
     this.onOpened,
     this.onCanceled,
     this.buttonSize,
+    this.fade = false,
   });
+
+  /// The menu only fades in and out, at its full size, instead of
+  /// Material's menu growing open.
+  final bool fade;
 
   /// Makes the button a square this size (the icon centered); otherwise
   /// the theme's size.
@@ -50,19 +57,33 @@ class LeftMenuButton<T> extends StatelessWidget {
     );
     final size = overlay.size;
     onOpened?.call();
-    final value = await showMenu<T>(
-      context: context,
-      constraints: constraints,
-      // The menu layout right-aligns to `right` whenever `left` is the
-      // bigger of the two, so `left` is set to the full width.
-      position: RelativeRect.fromLTRB(
-        size.width,
-        rect.top,
-        size.width - rect.right,
-        size.height - rect.bottom,
-      ),
-      items: itemBuilder(context),
-    );
+    final navigator = Navigator.of(context);
+    final value = fade
+        ? await navigator.push(
+            _FadeMenuRoute<T>(
+              anchor: rect,
+              constraints: constraints,
+              items: itemBuilder(context),
+              // The button's themes, as showMenu passes them on.
+              themes: InheritedTheme.capture(
+                from: context,
+                to: navigator.context,
+              ),
+            ),
+          )
+        : await showMenu<T>(
+            context: context,
+            constraints: constraints,
+            // The menu layout right-aligns to `right` whenever `left` is the
+            // bigger of the two, so `left` is set to the full width.
+            position: RelativeRect.fromLTRB(
+              size.width,
+              rect.top,
+              size.width - rect.right,
+              size.height - rect.bottom,
+            ),
+            items: itemBuilder(context),
+          );
     if (!context.mounted) return;
     if (value == null) {
       onCanceled?.call();
@@ -90,4 +111,106 @@ class LeftMenuButton<T> extends StatelessWidget {
       onPressed: () => _open(context),
     ),
   );
+}
+
+/// A menu that fades in and out at its full size, outlined (no shadow), its right edge and top
+/// at the button's (like [showMenu] from a [LeftMenuButton]), kept inside
+/// the window.
+class _FadeMenuRoute<T> extends PopupRoute<T> {
+  _FadeMenuRoute({
+    required this.anchor,
+    required this.items,
+    required this.themes,
+    this.constraints,
+  });
+
+  final Rect anchor;
+  final List<PopupMenuEntry<T>> items;
+  final CapturedThemes themes;
+  final BoxConstraints? constraints;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => 'Dismiss menu';
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(
+    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+    child: child,
+  );
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final menuTheme = PopupMenuTheme.of(context);
+    // Drawn like Material's menu: its card, width steps and padding.
+    // No shadow: outlined with the light form border instead.
+    final menu = Material(
+      type: MaterialType.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: formRadius,
+        side: BorderSide(color: context.colors.formBorder),
+      ),
+      color: menuTheme.color,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      child: ConstrainedBox(
+        constraints:
+            constraints ?? const BoxConstraints(minWidth: 112, maxWidth: 280),
+        child: IntrinsicWidth(
+          stepWidth: 56,
+          child: SingleChildScrollView(
+            padding:
+                menuTheme.menuPadding ??
+                const EdgeInsets.symmetric(vertical: 8),
+            child: ListBody(children: items),
+          ),
+        ),
+      ),
+    );
+    return themes.wrap(
+      CustomSingleChildLayout(delegate: _MenuLayout(anchor), child: menu),
+    );
+  }
+}
+
+class _MenuLayout extends SingleChildLayoutDelegate {
+  _MenuLayout(this.anchor);
+  final Rect anchor;
+
+  static const _margin = 8.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(constraints.biggest)
+          .deflate(const EdgeInsets.all(_margin));
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final x = (anchor.right - child.width).clamp(
+      _margin,
+      size.width - _margin - child.width,
+    );
+    final y = anchor.top.clamp(_margin, size.height - _margin - child.height);
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_MenuLayout old) => old.anchor != anchor;
 }

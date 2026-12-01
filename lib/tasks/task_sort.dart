@@ -1,21 +1,12 @@
 import 'task.dart';
 
-/// A list view column that can sort its sections' rows (click its
-/// header: ascending, descending, off).
+/// What a project's tasks can be sorted by (the page header's sort
+/// button, for the board's columns and the list's sections).
 enum TaskSortColumn { title, assignee, due, labels, projects }
 
 /// Which column sorts the rows, and which way. None (off) keeps the
 /// board's order.
 typedef TaskSort = ({TaskSortColumn column, bool ascending});
-
-/// The next sort after clicking [column]'s header: off → ascending →
-/// descending → off; another column starts at ascending.
-TaskSort? nextSort(TaskSort? current, TaskSortColumn column) {
-  if (current == null || current.column != column) {
-    return (column: column, ascending: true);
-  }
-  return current.ascending ? (column: column, ascending: false) : null;
-}
 
 /// [tasks] in [sort]'s order, or as they are when it's null. Stable:
 /// equal ones keep their board order. Rows with nothing in the column
