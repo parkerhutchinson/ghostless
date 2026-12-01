@@ -563,8 +563,11 @@ class _UpdateDetail extends StatelessWidget {
                             child: Row(
                               spacing: 10,
                               children: [
-                                // Delete has no icon: a gap keeps it in line.
-                                const SizedBox(width: 18),
+                                Icon(
+                                  Symbols.block,
+                                  size: 18,
+                                  color: Colors.red.shade300,
+                                ),
                                 Text(
                                   'Delete update',
                                   style: TextStyle(color: Colors.red.shade300),

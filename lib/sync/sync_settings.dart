@@ -3,6 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../app_theme.dart';
+import '../tasks/form_buttons.dart' show deleteButtonStyle;
 import '../tasks/due_date.dart' show formatTime;
 import 'app_schema.dart';
 import 'compatibility.dart';
@@ -29,6 +30,8 @@ class SyncSettingsSection extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: context.colors.text,
           side: BorderSide(color: context.colors.formBorder),
+          // One width for every button in the Sync and Files boxes.
+          minimumSize: const Size(dataButtonWidth, 40),
         ),
         child: Text(label),
       );
@@ -36,13 +39,28 @@ class SyncSettingsSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
         children: [
-          Text(
-            'Sync',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w400,
-              color: context.colors.text,
-            ),
+          // The title, with how syncing is going at the right.
+          Row(
+            // The icon at the far right.
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Sync',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: context.colors.text,
+                ),
+              ),
+              if (connection != null)
+                StreamBuilder<SyncStatus>(
+                  key: ObjectKey(connection),
+                  stream: connection.controller.statusStream,
+                  initialData: connection.controller.status,
+                  builder: (context, snap) =>
+                      Icon(_phaseIcon(snap.requireData.phase), size: 18),
+                ),
+            ],
           ),
           if (connection == null)
             Text(
@@ -52,25 +70,37 @@ class SyncSettingsSection extends StatelessWidget {
             )
           else
             _ConnectionStatus(connection: connection),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (connection == null)
+          if (connection == null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
                 outlined(
                   'Connect to a database…',
                   () => showConnectDialog(context, sync),
-                )
-              else ...[
-                outlined('Sync now', connection.controller.syncNow),
-                outlined('Change…', () => showConnectDialog(context, sync)),
-                TextButton(
+                ),
+              ],
+            )
+          else
+            // Sync now at the left; Change and Disconnect at the right.
+            Row(
+              spacing: 8,
+              children: [
+                outlined('Sync data now', connection.controller.syncNow),
+                const Spacer(),
+                outlined('Change', () => showConnectDialog(context, sync)),
+                // Red, like a delete button.
+                FilledButton(
+                  style: deleteButtonStyle().merge(
+                    FilledButton.styleFrom(
+                      minimumSize: const Size(dataButtonWidth, 40),
+                    ),
+                  ),
                   onPressed: sync.disconnect,
                   child: const Text('Disconnect'),
                 ),
               ],
-            ],
-          ),
+            ),
         ],
       );
     },
@@ -93,25 +123,20 @@ class _ConnectionStatus extends StatelessWidget {
         final s = snap.requireData;
         final last = s.lastSyncedAt;
         final pending = s.pending > 0 ? ' · ${s.pending} waiting to send' : '';
-        final (icon, status) = switch (s.phase) {
-          SyncPhase.syncing => (Symbols.sync, 'Syncing…$pending'),
-          SyncPhase.offline => (
-            Symbols.cloud_off,
+        // Its icon is at the right of the section's title row ([_phaseIcon]).
+        final status = switch (s.phase) {
+          SyncPhase.syncing => 'Syncing…$pending',
+          SyncPhase.offline =>
             'Can’t reach it right now. ${retrying(s.retryIn)}$pending',
-          ),
-          SyncPhase.idle => (
-            Symbols.cloud_done,
+          SyncPhase.idle =>
             last == null
                 ? 'Connected$pending'
                 : 'Synced at ${formatTime(last.hour * 60 + last.minute)}'
                       '$pending',
-          ),
         };
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
           children: [
-            Icon(icon, size: 18),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,6 +172,17 @@ class _ConnectionStatus extends StatelessWidget {
     );
   }
 }
+
+/// How syncing is going, as an icon (right of the Sync title).
+IconData _phaseIcon(SyncPhase phase) => switch (phase) {
+  SyncPhase.syncing => Symbols.sync,
+  SyncPhase.offline => Symbols.cloud_off,
+  SyncPhase.idle => Symbols.cloud_done,
+};
+
+/// The width of every button in Settings › Data's Sync and Files boxes,
+/// so they line up (wide enough for the longest, "Sync files now").
+const dataButtonWidth = 150.0;
 
 /// Picks a database and checks it before connecting.
 Future<void> showConnectDialog(BuildContext context, SyncService sync) =>

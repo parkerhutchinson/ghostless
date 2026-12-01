@@ -726,9 +726,7 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget _menu() {
     PopupMenuItem<VoidCallback> item(
       String label,
-      // Null for none (Delete): a gap the icon's width keeps the label
-      // in line with the others.
-      IconData? icon,
+      IconData icon,
       VoidCallback? action, {
       Color? color,
     }) => PopupMenuItem(
@@ -738,10 +736,7 @@ class _TaskEditorState extends State<TaskEditor> {
       child: Row(
         spacing: 10,
         children: [
-          if (icon == null)
-            const SizedBox(width: 18)
-          else
-            Icon(icon, size: 18, color: action == null ? null : color),
+          Icon(icon, size: 18, color: action == null ? null : color),
           Text(label, style: TextStyle(color: action == null ? null : color)),
         ],
       ),
@@ -759,7 +754,7 @@ class _TaskEditorState extends State<TaskEditor> {
         if (widget.onDelete != null)
           item(
             'Delete',
-            null,
+            Symbols.block,
             _isNew ? null : _delete,
             color: Colors.red.shade300,
           ),

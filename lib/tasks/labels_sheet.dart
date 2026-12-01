@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_theme.dart';
@@ -7,6 +8,7 @@ import 'form_buttons.dart';
 import 'label_colors.dart';
 import 'label_field.dart' show LabelLengthFormatter;
 import 'project_labels.dart';
+import '../widgets/bottom_fade.dart';
 import '../widgets/selected_text.dart';
 
 /// One label as edited in [LabelsSheet], applied only on Save.
@@ -29,6 +31,10 @@ class _Draft {
 /// all (to the project and its tasks) and notes it in [changes], so the
 /// form can follow. The ←, Escape or a click beside the card close it,
 /// dropping the edits; [onClose] either way.
+/// How far the list reaches into the card's 20px right margin, so its
+/// scrollbar (8 wide, 2 in from the edge) sits centred in the margin.
+const _scrollbarReach = 16.0;
+
 class LabelsSheet extends StatefulWidget {
   const LabelsSheet({
     super.key,
@@ -145,7 +151,16 @@ class _LabelsSheetState extends State<LabelsSheet> {
                       children: [
                         Flexible(
                           child: Padding(
-                            padding: const EdgeInsets.all(20),
+                            // The list reaches into the right margin for
+                            // its scrollbar ([_list]).
+                            padding: _confirming
+                                ? const EdgeInsets.all(20)
+                                : const EdgeInsets.fromLTRB(
+                                    20,
+                                    20,
+                                    20 - _scrollbarReach,
+                                    20,
+                                  ),
                             child: _confirming ? _confirm() : _list(),
                           ),
                         ),
@@ -177,12 +192,18 @@ class _LabelsSheetState extends State<LabelsSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
-        _title('Labels in ${widget.projectName}'),
+        Padding(
+          padding: const EdgeInsets.only(right: _scrollbarReach),
+          child: _title('Labels in ${widget.projectName}'),
+        ),
         if (shown.isEmpty)
           Text('No labels.', style: TextStyle(color: context.colors.mutedText))
         else
           Flexible(
-            child: SingleChildScrollView(
+            // The scrollbar in the right margin, beside the rows (the
+            // rows stop short by the reach); the bottom fades out.
+            child: BottomFadeScrollView(
+              padding: const EdgeInsets.only(right: _scrollbarReach),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 6,

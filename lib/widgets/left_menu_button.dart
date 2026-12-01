@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
@@ -22,11 +24,17 @@ class LeftMenuButton<T> extends StatelessWidget {
     this.onOpened,
     this.onCanceled,
     this.buttonSize,
-    this.fade = false,
+    this.fade = true,
+    this.closeAfterLeaving,
   });
 
-  /// The menu only fades in and out, at its full size, instead of
-  /// Material's menu growing open.
+  /// With [fade]: the menu closes once the pointer has been off it this
+  /// long (back on it in time, it stays open).
+  final Duration? closeAfterLeaving;
+
+  /// The menu only fades in and out, at its full size, outlined with no
+  /// shadow (every ⋯ menu, like the sort menu), instead of Material's
+  /// menu growing open.
   final bool fade;
 
   /// Makes the button a square this size (the icon centered); otherwise
@@ -63,6 +71,7 @@ class LeftMenuButton<T> extends StatelessWidget {
             _FadeMenuRoute<T>(
               anchor: rect,
               constraints: constraints,
+              closeAfterLeaving: closeAfterLeaving,
               items: itemBuilder(context),
               // The button's themes, as showMenu passes them on.
               themes: InheritedTheme.capture(
@@ -122,8 +131,10 @@ class _FadeMenuRoute<T> extends PopupRoute<T> {
     required this.items,
     required this.themes,
     this.constraints,
+    this.closeAfterLeaving,
   });
 
+  final Duration? closeAfterLeaving;
   final Rect anchor;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes themes;
@@ -170,24 +181,72 @@ class _FadeMenuRoute<T> extends PopupRoute<T> {
       color: menuTheme.color,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
+      // The first and last items' hover shades follow the rounded corners.
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints:
             constraints ?? const BoxConstraints(minWidth: 112, maxWidth: 280),
         child: IntrinsicWidth(
           stepWidth: 56,
           child: SingleChildScrollView(
-            padding:
-                menuTheme.menuPadding ??
-                const EdgeInsets.symmetric(vertical: 8),
+            // None: a hovered item's shade meets the card's edges.
+            padding: EdgeInsets.zero,
             child: ListBody(children: items),
           ),
         ),
       ),
     );
     return themes.wrap(
-      CustomSingleChildLayout(delegate: _MenuLayout(anchor), child: menu),
+      CustomSingleChildLayout(
+        delegate: _MenuLayout(anchor),
+        child: switch (closeAfterLeaving) {
+          null => menu,
+          final delay => _CloseAfterLeaving(
+            delay: delay,
+            onClose: () {
+              if (isCurrent) navigator?.pop();
+            },
+            child: menu,
+          ),
+        },
+      ),
     );
   }
+}
+
+/// Calls [onClose] once the pointer has been off [child] for [delay].
+class _CloseAfterLeaving extends StatefulWidget {
+  const _CloseAfterLeaving({
+    required this.delay,
+    required this.onClose,
+    required this.child,
+  });
+  final Duration delay;
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  State<_CloseAfterLeaving> createState() => _CloseAfterLeavingState();
+}
+
+class _CloseAfterLeavingState extends State<_CloseAfterLeaving> {
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => _timer?.cancel(),
+    onExit: (_) {
+      _timer?.cancel();
+      _timer = Timer(widget.delay, widget.onClose);
+    },
+    child: widget.child,
+  );
 }
 
 class _MenuLayout extends SingleChildLayoutDelegate {

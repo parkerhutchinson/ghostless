@@ -543,9 +543,9 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
               // Sorts every column of the board, or every section of the
               // list (the same sort for both).
               sort: _sorts[widget.projectId],
-              onSort: _view == TaskView.dashboard
-                  ? null
-                  : (sort) => setState(() => _sorts[widget.projectId] = sort),
+              onSort: (sort) => setState(() => _sorts[widget.projectId] = sort),
+              // Faded out on the dashboard, which has nothing to sort.
+              showSort: _view != TaskView.dashboard,
               favorite: widget.favorite,
               onToggleFavorite: widget.onToggleFavorite,
               // A shared project's status, after the star (none on a
@@ -755,12 +755,15 @@ class _Header extends StatelessWidget {
     this.onStatus,
     this.sort,
     this.onSort,
+    this.showSort = true,
   });
 
   /// The project's sort, and setting it from the sort button left of the
-  /// view switcher (no button without [onSort]: not on the dashboard).
+  /// view switcher (no button without [onSort]). It fades out while
+  /// [showSort] is false (the dashboard).
   final TaskSort? sort;
   final ValueChanged<TaskSort?>? onSort;
+  final bool showSort;
 
   /// The project's status, shown after the star; [onStatus] opens its
   /// updates (null: not shown, as on a personal project).
@@ -876,7 +879,15 @@ class _Header extends StatelessWidget {
           ),
           // The board's sort, left of the view switcher.
           if (onSort case final onSort?)
-            BoardSortButton(sort: sort, onSort: onSort),
+            IgnorePointer(
+              ignoring: !showSort,
+              child: AnimatedOpacity(
+                opacity: showSort ? 1 : 0,
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOut,
+                child: BoardSortButton(sort: sort, onSort: onSort),
+              ),
+            ),
           SlidingToggle<TaskView>(
             segments: const [
               ToggleSegment(

@@ -13,9 +13,9 @@ import 'task_card.dart' show LabelChip;
 /// [isNew]) what's typed, to create.
 typedef LabelOption = ({String label, bool isNew});
 
-/// The choices for [query]: first what's typed, to create (unless it's
-/// already a label, ignoring case), then the [known] labels containing it
-/// that aren't [chosen] yet. With nothing typed, all of them.
+/// The choices for [query]: the [known] labels containing it that aren't
+/// [chosen] yet (with nothing typed, all of them), then what's typed, to
+/// create (unless it's already a label, ignoring case).
 List<LabelOption> labelOptions(
   String query, {
   required List<String> known,
@@ -30,10 +30,10 @@ List<LabelOption> labelOptions(
   ];
   final exists = taken.contains(q) || known.any((l) => l.toLowerCase() == q);
   return [
-    if (q.isNotEmpty && !exists) (label: query.trim(), isNew: true),
     // An exact match first, then the rest as they are (sorted).
     ...matches.where((m) => m.label.toLowerCase() == q),
     ...matches.where((m) => m.label.toLowerCase() != q),
+    if (q.isNotEmpty && !exists) (label: query.trim(), isNew: true),
   ];
 }
 
@@ -132,7 +132,7 @@ class _LabelFieldState extends State<LabelField> {
       if (highlight != null) {
         _pick(options[highlight]);
       } else if (text.trim().isNotEmpty) {
-        _add(text, isNew: options.firstOrNull?.isNew ?? false);
+        _add(text, isNew: options.any((o) => o.isNew));
       }
     },
     onChanged: (v) {
@@ -197,14 +197,13 @@ class _LabelList extends StatelessWidget {
               ),
       );
       if (!option.isNew) return item;
-      // The new label's color, under "Create".
+      // The new label's color, under "Create" (last, under the matches).
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (i > 0) Divider(height: 9, color: context.colors.cardBorder),
           item,
           _Swatches(selected: createColor, onSelected: onColor),
-          if (i < options.length - 1)
-            Divider(height: 9, color: context.colors.cardBorder),
         ],
       );
     },
@@ -218,41 +217,55 @@ class _Swatches extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 2, 8, 6),
-    // Eight to a row.
-    child: SizedBox(
-      width: 8 * 18 + 7 * 6,
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          // Around the color wheel, red to pink, then gray.
-          for (final (i, color) in [
-            for (final i in labelPickerOrder) (i, labelPalette[i]),
-          ])
-            // Named for screen readers; no tooltip (one can't be placed
-            // inside this list, which follows the field).
-            Semantics(
-              label: 'Label color ${i + 1}',
-              button: true,
-              child: InkWell(
-                onTap: () => onSelected(i),
-                customBorder: formShape,
-                child: Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: formRadius,
-                    border: i == selected
-                        ? Border.all(color: context.colors.text, width: 2)
-                        : null,
-                  ),
+  Widget build(BuildContext context) {
+    // Around the color wheel, red to pink, then gray.
+    final order = labelPickerOrder;
+    return Padding(
+      // Left edge under the "Create" row's +.
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // An even grid, eight to a row (two rows), the swatches as big
+          // as fills the box's width.
+          const columns = 8, gap = 6.0;
+          final size = (box.maxWidth - (columns - 1) * gap) / columns;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: gap,
+            children: [
+              for (var row = 0; row * columns < order.length; row++)
+                Row(
+                  spacing: gap,
+                  children: [
+                    for (final i in order.skip(row * columns).take(columns))
+                      _swatch(context, i, size),
+                  ],
                 ),
-              ),
-            ),
-        ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // Named for screen readers; no tooltip (one can't be placed inside this
+  // list, which follows the field).
+  Widget _swatch(BuildContext context, int i, double size) => Semantics(
+    label: 'Label color ${i + 1}',
+    button: true,
+    child: InkWell(
+      onTap: () => onSelected(i),
+      customBorder: formShape,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: labelPalette[i],
+          borderRadius: formRadius,
+          border: i == selected
+              ? Border.all(color: context.colors.text, width: 2)
+              : null,
+        ),
       ),
     ),
   );

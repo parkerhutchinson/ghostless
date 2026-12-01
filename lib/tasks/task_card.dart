@@ -645,7 +645,7 @@ class _CardMenu extends StatelessWidget {
             child: Row(
               spacing: 10,
               children: [
-                const SizedBox(width: 18), // No icon; in line with the rest.
+                Icon(Symbols.block, size: 18, color: Colors.red.shade300),
                 Text(
                   shared ? 'Delete from all projects' : 'Delete',
                   style: TextStyle(color: Colors.red.shade300),

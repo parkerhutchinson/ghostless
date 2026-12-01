@@ -138,11 +138,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 32,
                         children: [
-                          SyncSettingsSection(sync: widget.sync!),
+                          // Each group in its own box.
+                          _box(SyncSettingsSection(sync: widget.sync!)),
                           if (widget.files case final files?)
-                            FileStorageSection(
-                              files: files,
-                              sync: widget.sync!,
+                            _box(
+                              FileStorageSection(
+                                files: files,
+                                sync: widget.sync!,
+                              ),
                             ),
                         ],
                       ),
@@ -171,6 +174,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   /// Theme · Data · Export, across the top: styled like the Board/List
   /// switch.
+  /// A group of settings boxed in the light form border.
+  Widget _box(Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: formRadius,
+      border: Border.all(color: context.colors.formBorder),
+    ),
+    child: Padding(padding: const EdgeInsets.all(16), child: child),
+  );
+
   Widget _switcher(List<_Tab> tabs) => SlidingToggle<_Tab>(
     segments: [
       for (final t in tabs)

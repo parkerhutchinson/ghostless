@@ -658,6 +658,8 @@ class BoardSortButton extends StatelessWidget {
     return LeftMenuButton<({TaskSort? sort})>(
       // Fades in and out, no growing open.
       fade: true,
+      // Closes half a second after the pointer leaves it.
+      closeAfterLeaving: const Duration(milliseconds: 500),
       tooltip: name == null ? 'Sort' : 'Sorted by $name',
       iconSize: 18,
       padding: EdgeInsets.zero,
@@ -760,17 +762,16 @@ class _SortRow extends StatelessWidget {
           child: Text(label, style: TextStyle(color: colors.text)),
         ),
         const SizedBox(width: 10),
-        choice('Ascending', Symbols.arrow_upward, on && sort!.ascending, (
-          column: field,
-          ascending: true,
-        )),
-        choice('Descending', Symbols.arrow_downward, on && !sort!.ascending, (
-          column: field,
-          ascending: false,
-        )),
-        // Off for this field: turns the sort off if it's this one,
-        // otherwise leaves the other field's sort as it is.
-        choice('Off', Symbols.block, !on, on ? null : sort),
+        // Clicking the selected one turns the sort off again.
+        for (final ascending in [true, false])
+          choice(
+            ascending ? 'Ascending' : 'Descending',
+            ascending ? Symbols.keyboard_arrow_up : Symbols.keyboard_arrow_down,
+            on && sort!.ascending == ascending,
+            on && sort!.ascending == ascending
+                ? null
+                : (column: field, ascending: ascending),
+          ),
       ],
     );
   }
@@ -812,9 +813,7 @@ class _ColumnMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     PopupMenuItem<VoidCallback> item(
       String label,
-      // Null for none (Delete): a gap the icon's width keeps the label
-      // in line with the others.
-      IconData? icon,
+      IconData icon,
       VoidCallback? action, {
       Color? color,
     }) => PopupMenuItem(
@@ -824,10 +823,7 @@ class _ColumnMenu extends StatelessWidget {
       child: Row(
         spacing: 10,
         children: [
-          if (icon == null)
-            const SizedBox(width: 18)
-          else
-            Icon(icon, size: 18, color: action == null ? null : color),
+          Icon(icon, size: 18, color: action == null ? null : color),
           Text(label, style: TextStyle(color: action == null ? null : color)),
         ],
       ),
@@ -845,9 +841,14 @@ class _ColumnMenu extends StatelessWidget {
         if (onToggleCollapsed case final toggle?)
           collapsed
               ? item('Expand $noun', Symbols.unfold_more, toggle)
-              : item('Collapse $noun', Symbols.unfold_less, toggle),
-        item('Rename', Symbols.edit, onRename),
-        item('Delete $noun', null, onDelete, color: Colors.red.shade300),
+              : item('Collapse $noun', Symbols.vertical_align_center, toggle),
+        item('Rename', Symbols.type_specimen, onRename),
+        item(
+          'Delete $noun',
+          Symbols.block,
+          onDelete,
+          color: Colors.red.shade300,
+        ),
       ],
     );
   }

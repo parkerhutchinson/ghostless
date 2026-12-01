@@ -42,10 +42,10 @@ void main() {
       expect(o.any((o) => o.isNew), isFalse);
     });
 
-    test('typing offers Create first, then matches (ignoring case)', () {
+    test('typing lists matches (ignoring case), then Create last', () {
       final o = labelOptions('des', known: known, chosen: []);
-      expect(o.first, (label: 'des', isNew: true));
-      expect(o.skip(1).map((o) => o.label), ['Design', 'design-review']);
+      expect(o.last, (label: 'des', isNew: true));
+      expect(o.take(2).map((o) => o.label), ['Design', 'design-review']);
     });
 
     test('an existing label (any case) is not offered to create; the exact '

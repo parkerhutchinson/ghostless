@@ -2,8 +2,10 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
+import '../tasks/form_buttons.dart' show deleteButtonStyle;
 import '../sync/remote_config.dart';
 import '../sync/sync_service.dart';
+import '../sync/sync_settings.dart' show dataButtonWidth;
 import '../tasks/due_date.dart' show formatTime;
 import '../widgets/selected_text.dart';
 import 'file_storage.dart';
@@ -31,6 +33,8 @@ class FileStorageSection extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: context.colors.text,
           side: BorderSide(color: context.colors.formBorder),
+          // One width for every button in the Sync and Files boxes.
+          minimumSize: const Size(dataButtonWidth, 40),
         ),
         child: Text(label),
       );
@@ -38,9 +42,22 @@ class FileStorageSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
         children: [
-          Text(
-            'Files',
-            style: TextStyle(fontSize: 12, color: context.colors.text),
+          // The title, with how the files are going at the right.
+          Row(
+            // The icon at the far right.
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Files',
+                style: TextStyle(fontSize: 12, color: context.colors.text),
+              ),
+              if (config != null)
+                Icon(switch (status.phase) {
+                  FileSyncPhase.syncing => Symbols.sync,
+                  FileSyncPhase.offline => Symbols.cloud_off,
+                  FileSyncPhase.idle => Symbols.cloud_done,
+                }, size: 18),
+            ],
           ),
           if (config == null)
             Text(
@@ -51,25 +68,37 @@ class FileStorageSection extends StatelessWidget {
             )
           else
             _Status(config: config, status: status),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (config == null)
+          if (config == null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
                 outlined(
                   'Connect file storage…',
                   () => _showConnect(context, files, sync),
-                )
-              else ...[
+                ),
+              ],
+            )
+          else
+            // Sync now at the left; Change and Disconnect at the right.
+            Row(
+              spacing: 8,
+              children: [
                 outlined('Sync files now', files.syncNow),
-                outlined('Change…', () => _showConnect(context, files, sync)),
-                TextButton(
+                const Spacer(),
+                outlined('Change', () => _showConnect(context, files, sync)),
+                // Red, like a delete button.
+                FilledButton(
+                  style: deleteButtonStyle().merge(
+                    FilledButton.styleFrom(
+                      minimumSize: const Size(dataButtonWidth, 40),
+                    ),
+                  ),
                   onPressed: files.disconnect,
                   child: const Text('Disconnect'),
                 ),
               ],
-            ],
-          ),
+            ),
         ],
       );
     },
@@ -93,25 +122,20 @@ class _Status extends StatelessWidget {
         '${status.tooLarge} too big to send '
             '(over the bucket’s size limit)',
     ].map((n) => ' · $n').join();
-    final (icon, text) = switch (status.phase) {
-      FileSyncPhase.syncing => (Symbols.sync, 'Syncing files…'),
-      FileSyncPhase.offline => (
-        Symbols.cloud_off,
+    // Its icon is at the right of the section's title row.
+    final text = switch (status.phase) {
+      FileSyncPhase.syncing => 'Syncing files…',
+      FileSyncPhase.offline =>
         status.error ?? 'Can’t reach it right now; retrying.',
-      ),
-      FileSyncPhase.idle => (
-        Symbols.cloud_done,
+      FileSyncPhase.idle =>
         last == null
             ? 'Connected$notes'
             : 'Files synced at ${formatTime(last.hour * 60 + last.minute)}'
                   '$notes',
-      ),
     };
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 10,
       children: [
-        Icon(icon, size: 18),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
