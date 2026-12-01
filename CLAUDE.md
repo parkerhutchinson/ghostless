@@ -186,6 +186,26 @@ Examples: the board columns (`task_board.dart`), the list view
 (`tasks_page.dart`), Settings, the search results and the dashboard
 (through `BottomFadeScrollView`).
 
+### Scrollbars sit in the gutter
+
+A page's inner scrolling area (a board column, the list view, the
+Focus list, the Company page's panel and lists, and any new one) puts
+its scrollbar in the gutter beside its content, never over it, without
+being asked. The 8px bar is centred in the gap or margin to the right
+of the content; the content keeps its width and place.
+
+- Draggable bars: the scroll view reaches into the gutter and its
+  content stops short by as much (right padding inside the scroll view
+  equal to the reach; see the Company and Focus pages). Reach 14 for a
+  16px gap, 18 for a 24px margin (the bar is 2px in from its box's
+  edge).
+- A scroll view already spanning the margin (the list view): move the
+  bar in with `ScrollbarTheme(crossAxisMargin: …)` (8 for a 24px
+  margin). Material's `Scrollbar` has no `padding`.
+- A bar that's never dragged (`interactive: false`, the board's
+  columns) may simply be painted past its column (`OverflowBox`, see
+  `_PanelScroll` in `task_board.dart`): the overflow can't be hit.
+
 ### Scrollbars never jitter
 
 A lazy list (`ListView`, `SliverList`) only lays out the items near the
@@ -503,6 +523,29 @@ to make any changes it needs. None of it is done yet.
   counting soft-deleted records as references until they're purged.
   Take the referenced file names from one SQL function shared with the
   Developer view, so the two can't drift.
+
+- **Updates (outside the App Store):** the App Store updates apps by
+  itself; a direct download needs its own updater. Plan, both parts:
+  - **Sparkle** (`auto_updater` package, which wraps Sparkle 2 on the
+    Mac): the app checks an appcast (an XML feed listing releases)
+    that we host (GitHub Releases, S3 or Supabase Storage), shows the
+    standard "new version available" window with release notes, and
+    installs and relaunches, or updates in the background if the
+    person allows it. Needs Developer ID signing and notarization on
+    every build, an EdDSA key pair (the private key signs each update
+    and never goes in the repo; the public key goes in the app), and
+    Sparkle's XPC services plus their entitlements, since the app is
+    sandboxed. Sparkle compares the build number (the `+N` in
+    `pubspec.yaml`'s version), so it must go up with every release.
+  - **Minimum app version:** a `min_app_version` the server holds
+    (e.g. a row the app reads at launch and on sync). A Mac below it
+    stops syncing and tells the person to update, so a release that
+    changes the database (a new migration) can't be undone by an old
+    copy writing stale or missing fields. Raise it only for releases
+    that break older copies; patch and minor releases stay optional
+    through Sparkle. Keep the version comparison in a unit-tested
+    function, and decide whether a blocked Mac keeps working offline
+    (it should: only sync stops).
 
 SOC 2 isn't required: it becomes relevant only with a hosted service
 that stores customers' data, or enterprise customers who ask for it.

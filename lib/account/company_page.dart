@@ -348,20 +348,34 @@ class _CompanyPageState extends State<CompanyPage>
             ),
           );
         }
+        // Each scrollbar sits in the gutter right of its content, not
+        // over it: the scroll view reaches into the gutter and its
+        // content stops short by as much, so everything keeps its place.
+        // The panel's bar is centred in the 16px gap, the lists' in the
+        // page's 24px margin (the 8px bar is 2px in from its box's edge).
+        const panelReach = 14.0, listsReach = 18.0;
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: _side),
+          padding: const EdgeInsets.only(
+            left: _side,
+            right: _side - listsReach,
+          ),
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              constraints: const BoxConstraints(
+                maxWidth: _maxWidth + listsReach,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 16,
+                spacing: 16 - panelReach,
                 children: [
                   SizedBox(
-                    width: _panelWidth,
+                    width: _panelWidth + panelReach,
                     child: BottomFadeScrollView(
-                      padding: const EdgeInsets.only(bottom: bottomFadeHeight),
+                      padding: const EdgeInsets.only(
+                        right: panelReach,
+                        bottom: bottomFadeHeight,
+                      ),
                       child: panel,
                     ),
                   ),
@@ -369,10 +383,14 @@ class _CompanyPageState extends State<CompanyPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        head,
+                        Padding(
+                          padding: const EdgeInsets.only(right: listsReach),
+                          child: head,
+                        ),
                         Expanded(
                           child: BottomFadeScrollView(
                             padding: const EdgeInsets.only(
+                              right: listsReach,
                               bottom: bottomFadeHeight,
                             ),
                             child: lists,

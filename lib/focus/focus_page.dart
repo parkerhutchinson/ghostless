@@ -27,6 +27,10 @@ import 'focus_timer.dart';
 
 /// The page's side padding and widest content, like the dashboard's.
 const _pagePadding = 24.0;
+
+/// How far the list's scroll view reaches into the page's right margin:
+/// the 8px scrollbar (2px in from its box's edge) sits centred in it.
+const _scrollbarReach = 18.0;
 const _maxWidth = 1250.0; // TRYING: the list view's width (was 960)
 
 /// The Focus view: a form to set up a session (its length and the tasks,
@@ -184,13 +188,17 @@ class _FocusPageState extends State<FocusPage> {
                     Expanded(
                       // Clipped at the timer's bottom edge, so the rows
                       // go under it, not over it.
-                      // The scroll view as wide as the list, so its
-                      // scrollbar sits at the list's right edge.
+                      // The scroll view reaches into the page's right
+                      // margin and the list stops short by as much, so
+                      // its scrollbar sits in the margin, not over the
+                      // rows.
                       child: _centered(
+                        reach: _scrollbarReach,
                         ClipRect(
                           child: BottomFadeScrollView(
                             padding: const EdgeInsets.only(
                               top: 24,
+                              right: _scrollbarReach,
                               bottom: bottomFadeHeight,
                             ),
                             child: _taskList(context, session, picked, all),
@@ -209,14 +217,25 @@ class _FocusPageState extends State<FocusPage> {
   );
 
   /// [child] at most [_maxWidth] wide, centered, with the page's side
-  /// padding.
-  Widget _centered(Widget child) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: _pagePadding),
+  /// padding. [reach] widens it that far into the right padding (for a
+  /// scroll view whose content stops short by as much).
+  Widget _centered(Widget child, {double reach = 0}) => Padding(
+    padding: EdgeInsets.only(left: _pagePadding, right: _pagePadding - reach),
     child: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: _maxWidth),
-        child: child,
+      // Centred as if it weren't widened: the reach hangs off the right.
+      alignment: Alignment.topLeft,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth < _maxWidth + reach
+              ? constraints.maxWidth
+              : _maxWidth + reach;
+          // The gap that centring the unwidened box would leave at left.
+          final left = (constraints.maxWidth - reach - (width - reach)) / 2;
+          return Padding(
+            padding: EdgeInsets.only(left: left),
+            child: SizedBox(width: width, child: child),
+          );
+        },
       ),
     ),
   );

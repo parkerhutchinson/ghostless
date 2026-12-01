@@ -1090,40 +1090,47 @@ class _TaskListState extends State<_TaskList> {
                 builder: (context, constraints) => ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context)
                       .copyWith(scrollbars: false),
-                  child: Scrollbar(
-                    controller: _scroll,
-                    child: BottomFade(
-                      child: ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(
-                          24,
-                          0,
-                          24,
-                          fabClearance,
-                        ),
-                        itemCount: items.length + 1,
-                        // Rows keep their state (hover, open menus) as items
-                        // around them come and go.
-                        findChildIndexCallback: (key) => keys[key],
-                        itemBuilder: (context, k) {
-                          if (k == items.length) return _addSection(items);
-                          final item = items[k];
-                          return KeyedSubtree(
-                            key: item.key,
-                            child: _section(
-                              item,
-                              last:
-                                  k + 1 == items.length ||
-                                  items[k + 1].index != item.index,
-                              child: _item(
-                                context,
+                  // The 8px bar 8px in from the edge, centred in the
+                  // list's 24px right margin, like the Focus and Company
+                  // pages' bars.
+                  child: ScrollbarTheme(
+                    data: ScrollbarTheme.of(context)
+                        .copyWith(crossAxisMargin: 8),
+                    child: Scrollbar(
+                      controller: _scroll,
+                      child: BottomFade(
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(
+                            24,
+                            0,
+                            24,
+                            fabClearance,
+                          ),
+                          itemCount: items.length + 1,
+                          // Rows keep their state (hover, open menus) as items
+                          // around them come and go.
+                          findChildIndexCallback: (key) => keys[key],
+                          itemBuilder: (context, k) {
+                            if (k == items.length) return _addSection(items);
+                            final item = items[k];
+                            return KeyedSubtree(
+                              key: item.key,
+                              child: _section(
                                 item,
-                                previous: k == 0 ? null : items[k - 1],
-                                rowWidth: constraints.maxWidth - 48,
+                                last:
+                                    k + 1 == items.length ||
+                                    items[k + 1].index != item.index,
+                                child: _item(
+                                  context,
+                                  item,
+                                  previous: k == 0 ? null : items[k - 1],
+                                  rowWidth: constraints.maxWidth - 48,
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),

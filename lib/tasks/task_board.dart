@@ -21,6 +21,11 @@ import '../widgets/list_heading.dart';
 
 const _columnWidth = 350.0;
 const _columnGap = 16.0;
+
+/// How far a column's scrollbar box reaches into the gutter on its right:
+/// the 8px bar (2px in from its box's edge) then sits centred in the
+/// 16px gap between columns.
+const _scrollbarReach = 14.0;
 const _boardPadding = 24.0;
 
 /// Kanban board: the project's columns, left to right. Cards can be dragged
@@ -689,18 +694,36 @@ class _PanelScrollState extends State<_PanelScroll> {
 
   @override
   Widget build(BuildContext context) {
-    return ScrollConfiguration(
-      // Replaces the automatic scrollbar with the one below.
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: Scrollbar(
-        controller: _controller,
-        // Shows only while the column scrolls: not on hovering where the
-        // bar would be (which also means the thumb isn't draggable).
-        interactive: false,
-        notificationPredicate: (n) =>
-            n.depth == 0 && n.metrics.maxScrollExtent > 1,
-        // A full column fades out at the bottom.
-        child: BottomFade(child: widget.builder(_controller)),
+    // The scrollbar sits in the gutter right of the column, not over the
+    // cards: the bar's box reaches [_scrollbarReach] past the column
+    // (painted outside it, the column keeps its width), and the cards keep
+    // the column's width inside it.
+    return LayoutBuilder(
+      builder: (context, constraints) => OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: constraints.maxWidth + _scrollbarReach,
+        maxWidth: constraints.maxWidth + _scrollbarReach,
+        fit: OverflowBoxFit.deferToChild,
+        child: ScrollConfiguration(
+          // Replaces the automatic scrollbar with the one below.
+          behavior: ScrollConfiguration.of(
+            context,
+          ).copyWith(scrollbars: false),
+          child: Scrollbar(
+            controller: _controller,
+            // Shows only while the column scrolls: not on hovering where
+            // the bar would be (which also means the thumb isn't
+            // draggable).
+            interactive: false,
+            notificationPredicate: (n) =>
+                n.depth == 0 && n.metrics.maxScrollExtent > 1,
+            child: Padding(
+              padding: const EdgeInsets.only(right: _scrollbarReach),
+              // A full column fades out at the bottom.
+              child: BottomFade(child: widget.builder(_controller)),
+            ),
+          ),
+        ),
       ),
     );
   }
