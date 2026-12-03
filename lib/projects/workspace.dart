@@ -20,6 +20,7 @@ import '../sync/sync_service.dart';
 import '../tasks/task.dart';
 import '../tasks/task_repository.dart';
 import '../layout.dart';
+import '../widgets/sidebar_drawer.dart';
 import '../developer/developer_page.dart';
 import '../settings/settings_dialog.dart';
 import '../settings/settings_repository.dart';
@@ -307,7 +308,7 @@ class _WorkspaceState extends State<Workspace> {
       widget.profiles.current?.id,
     ),
     onOpen: _openTask,
-    paneLeft: sidebarWidth,
+    paneLeft: paneLeft(context),
   );
 
   /// A task to open once its project's board shows (from Activity or
@@ -325,6 +326,8 @@ class _WorkspaceState extends State<Workspace> {
   }
 
   void _select(String? id, {bool fromFavorites = false}) {
+    // Picked from the hidden sidebar: it slides back.
+    hideSidebarDrawer();
     setState(() {
       _selectedId = id;
       _selectedInFavorites = fromFavorites;
@@ -485,153 +488,145 @@ class _WorkspaceState extends State<Workspace> {
         projects.where((p) => p.id == _selectedId).firstOrNull ??
         shared.firstOrNull ??
         personal;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: sidebarWidth,
-          child: StreamBuilder<List<Task>>(
-            stream: _tasks,
-            initialData: _tasksAtStart,
-            builder: (context, taskSnap) => Watched<List<Activity>>(
-              // Keyed by profile: a switch watches the new one's activity.
-              key: ValueKey(profile?.id),
-              watch: () => profile == null
-                  ? const Stream.empty()
-                  : widget.activity.watch(profile.id),
-              current: () => profile == null
-                  ? const []
-                  : widget.activity.current(profile.id),
-              builder: (context, activity) => ProjectSidebar(
-                activitySelected: showActivity,
-                unreadActivity: activity.where((a) => a.isUnread).length,
-                onOpenActivity: () => _select(Workspace.activityViewId),
-                focusSelected: showFocus,
-                onOpenFocus: () => _select(Workspace.focusViewId),
-                focusTimer: profile == null
-                    ? null
-                    : (onAccent) => FocusSidebarTimer(
-                        focus: _focus,
-                        profileId: profile.id,
-                        onAccent: onAccent,
-                      ),
-                companySelected: showCompany,
-                onOpenCompany: managesCompany && accounts != null
-                    ? () => _select(Workspace.companyViewId)
-                    : null,
-                developerSelected: showDeveloper,
-                onOpenDeveloper: kDebugMode
-                    ? () => _select(Workspace.developerViewId)
-                    : null,
-                projects: shared,
-                personal: personal,
-                profile:
-                    profile ?? Profile(id: '', createdAt: DateTime.utc(2026)),
-                profileImage: profile?.imageFile == null
-                    ? null
-                    : widget.profiles.imageFile(profile!.imageFile!),
-                onOpenProfile: () => showProfileDialog(
-                  context,
-                  widget.profiles,
-                  accounts: widget.accounts,
-                ),
-                tasks: taskSnap.requireData,
-                selectedId: selected?.id,
-                onSelect: _select,
-                onSelectFavorite: (id) => _select(id, fromFavorites: true),
-                selectedInFavorites: _selectedInFavorites,
-                onCreate: _create,
-                onEdit: _edit,
-                onDropTask: _addTask,
-                syncStatus: switch (widget.sync) {
-                  final sync? => SyncStatusIndicator(sync: sync),
-                  null => null,
-                },
-                onOpenSettings: _openSettings,
-                favorites: favoriteProjects(
-                  shared,
-                  profile?.favoriteProjects ?? const [],
-                ),
-                onToggleFavorite: (p) => widget.profiles.setFavorite(
-                  p.id,
-                  !(profile?.isFavorite(p.id) ?? false),
-                ),
-              ),
+    // Side by side, or (in a narrow window) the sidebar hidden off the
+    // left edge, sliding out over the pane.
+    return SidebarDrawer(
+      sidebar: StreamBuilder<List<Task>>(
+        stream: _tasks,
+        initialData: _tasksAtStart,
+        builder: (context, taskSnap) => Watched<List<Activity>>(
+          // Keyed by profile: a switch watches the new one's activity.
+          key: ValueKey(profile?.id),
+          watch: () => profile == null
+              ? const Stream.empty()
+              : widget.activity.watch(profile.id),
+          current: () =>
+              profile == null ? const [] : widget.activity.current(profile.id),
+          builder: (context, activity) => ProjectSidebar(
+            activitySelected: showActivity,
+            unreadActivity: activity.where((a) => a.isUnread).length,
+            onOpenActivity: () => _select(Workspace.activityViewId),
+            focusSelected: showFocus,
+            onOpenFocus: () => _select(Workspace.focusViewId),
+            focusTimer: profile == null
+                ? null
+                : (onAccent) => FocusSidebarTimer(
+                    focus: _focus,
+                    profileId: profile.id,
+                    onAccent: onAccent,
+                  ),
+            companySelected: showCompany,
+            onOpenCompany: managesCompany && accounts != null
+                ? () => _select(Workspace.companyViewId)
+                : null,
+            developerSelected: showDeveloper,
+            onOpenDeveloper: kDebugMode
+                ? () => _select(Workspace.developerViewId)
+                : null,
+            projects: shared,
+            personal: personal,
+            profile: profile ?? Profile(id: '', createdAt: DateTime.utc(2026)),
+            profileImage: profile?.imageFile == null
+                ? null
+                : widget.profiles.imageFile(profile!.imageFile!),
+            onOpenProfile: () => showProfileDialog(
+              context,
+              widget.profiles,
+              accounts: widget.accounts,
+            ),
+            tasks: taskSnap.requireData,
+            selectedId: selected?.id,
+            onSelect: _select,
+            onSelectFavorite: (id) => _select(id, fromFavorites: true),
+            selectedInFavorites: _selectedInFavorites,
+            onCreate: _create,
+            onEdit: _edit,
+            onDropTask: _addTask,
+            syncStatus: switch (widget.sync) {
+              final sync? => SyncStatusIndicator(sync: sync),
+              null => null,
+            },
+            onOpenSettings: _openSettings,
+            favorites: favoriteProjects(
+              shared,
+              profile?.favoriteProjects ?? const [],
+            ),
+            onToggleFavorite: (p) => widget.profiles.setFavorite(
+              p.id,
+              !(profile?.isFavorite(p.id) ?? false),
             ),
           ),
         ),
-        Expanded(
-          // From the top of the window: each page's header (FrostedBar)
-          // clears the title bar strip itself.
-          child: showDeveloper
-              ? DeveloperPage(sync: widget.sync)
-              : showFocus
-              ? FocusPage(
-                  // A new one per profile: it watches theirs.
-                  key: ValueKey(profile.id),
-                  focus: _focus,
-                  tasks: widget.tasks,
-                  profileId: profile.id,
-                  projects: projects,
-                  projectRepo: widget.projects,
-                )
-              : showCompany
-              ? CompanyPage(
-                  accounts: accounts,
-                  tasks: widget.tasks,
-                  projects: projects,
-                  settings: widget.settings,
-                  resourceFile: widget.projects.resourceFile,
-                )
-              : showActivity
-              ? ActivityPage(
-                  activity: widget.activity,
-                  tasks: widget.tasks,
-                  profileId: profile.id,
-                  projects: projects,
-                  projectRepo: widget.projects,
-                  onOpenTask: _openTask,
-                )
-              : selected == null
-              ? Padding(
-                  padding: const EdgeInsets.only(top: titleBarHeight),
-                  child: _NoProjects(onCreate: _create),
-                )
-              : TasksPage(
-                  repo: widget.tasks,
-                  title: selected.name,
-                  projectId: selected.id,
-                  projects: projects,
-                  projectRepo: widget.projects,
-                  openRequest: _openRequest,
-                  onOpenTask: _openTask,
-                  // From the personal dashboard's projects: on its board,
-                  // whatever view it was last left in.
-                  onOpenProject: (id) {
-                    _views.set(id, TaskView.board);
-                    _select(id);
-                  },
-                  onTaskOpened: () => _openRequest = null,
-                  newTaskRequest: _newTaskRequest,
-                  onNewTaskOpened: () => _newTaskRequest = null,
-                  onSearch: _search,
-                  view: _views.of(selected.id),
-                  onViewChanged: (view) => _views.set(selected.id, view),
-                  onEditProject: selected.isPersonal
-                      ? null
-                      // From the dashboard: centered in the pane.
-                      : () => _edit(selected, inPane: true),
-                  // The star in the header; not on a personal project.
-                  favorite: profile?.isFavorite(selected.id) ?? false,
-                  onToggleFavorite: selected.isPersonal
-                      ? null
-                      : () => widget.profiles.setFavorite(
-                          selected.id,
-                          !(profile?.isFavorite(selected.id) ?? false),
-                        ),
-                ),
-        ),
-      ],
+      ),
+      // From the top of the window: each page's header (FrostedBar)
+      // clears the title bar strip itself.
+      pane: showDeveloper
+          ? DeveloperPage(sync: widget.sync)
+          : showFocus
+          ? FocusPage(
+              // A new one per profile: it watches theirs.
+              key: ValueKey(profile.id),
+              focus: _focus,
+              tasks: widget.tasks,
+              profileId: profile.id,
+              projects: projects,
+              projectRepo: widget.projects,
+            )
+          : showCompany
+          ? CompanyPage(
+              accounts: accounts,
+              tasks: widget.tasks,
+              projects: projects,
+              settings: widget.settings,
+              resourceFile: widget.projects.resourceFile,
+            )
+          : showActivity
+          ? ActivityPage(
+              activity: widget.activity,
+              tasks: widget.tasks,
+              profileId: profile.id,
+              projects: projects,
+              projectRepo: widget.projects,
+              onOpenTask: _openTask,
+            )
+          : selected == null
+          ? Padding(
+              padding: const EdgeInsets.only(top: titleBarHeight),
+              child: _NoProjects(onCreate: _create),
+            )
+          : TasksPage(
+              repo: widget.tasks,
+              title: selected.name,
+              projectId: selected.id,
+              projects: projects,
+              projectRepo: widget.projects,
+              openRequest: _openRequest,
+              onOpenTask: _openTask,
+              // From the personal dashboard's projects: on its board,
+              // whatever view it was last left in.
+              onOpenProject: (id) {
+                _views.set(id, TaskView.board);
+                _select(id);
+              },
+              onTaskOpened: () => _openRequest = null,
+              newTaskRequest: _newTaskRequest,
+              onNewTaskOpened: () => _newTaskRequest = null,
+              onSearch: _search,
+              view: _views.of(selected.id),
+              onViewChanged: (view) => _views.set(selected.id, view),
+              onEditProject: selected.isPersonal
+                  ? null
+                  // From the dashboard: centered in the pane.
+                  : () => _edit(selected, inPane: true),
+              // The star in the header; not on a personal project.
+              favorite: profile?.isFavorite(selected.id) ?? false,
+              onToggleFavorite: selected.isPersonal
+                  ? null
+                  : () => widget.profiles.setFavorite(
+                      selected.id,
+                      !(profile?.isFavorite(selected.id) ?? false),
+                    ),
+            ),
     );
   }
 }

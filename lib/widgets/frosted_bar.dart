@@ -12,8 +12,22 @@ import 'blur.dart';
 /// page's [FrostedBar] is the same height.
 const pageHeaderHeight = 40.0;
 
+/// A page header's title size: half in a narrow window (under 700px).
+double pageTitleSize(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 700 ? 13 : 26;
+
 /// Space above and below a page header's row, inside its glass.
 const _headerInset = titleBarHeight + 2;
+
+/// Space below a page header's row, down to its bottom edge: half as
+/// much in a narrow window (under 700px, where the title is half size).
+double _bottomInset(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 700 ? _headerInset / 2 : _headerInset;
+
+/// How far down from the top of the window a page header's bottom edge
+/// (its line) is.
+double pageHeaderBottom(BuildContext context) =>
+    _headerInset + pageHeaderHeight + _bottomInset(context);
 
 /// A page's header bar: frosted glass (the background blurred under a
 /// wash of the background color) across the pane's full width, from the
@@ -30,12 +44,14 @@ class FrostedBar extends StatelessWidget {
   /// The gap below the header's row, above the page.
   static const _gap = 32.0;
 
-  /// How far up the glass fades out: all of it, from the top of the
-  /// window down through the gap, so it's soft.
-  static const _fade = _headerInset + pageHeaderHeight + _headerInset + _gap;
-
   @override
   Widget build(BuildContext context) {
+    final bottomInset = _bottomInset(context);
+    // How far up the glass fades out: all of it, from the top of the
+    // window down through the gap, so it's soft.
+    // Half the gap in a narrow window (under 700px).
+    final gap = MediaQuery.sizeOf(context).width < 700 ? _gap / 2 : _gap;
+    final fade = pageHeaderBottom(context) + gap;
     final row = SizedBox(
       height: pageHeaderHeight,
       child: Align(alignment: Alignment.centerLeft, child: child),
@@ -45,15 +61,10 @@ class FrostedBar extends StatelessWidget {
     if (BackgroundImageScope.of(context) == null) {
       // Nothing to frost: the line along the bottom, then the gap.
       return Padding(
-        padding: const EdgeInsets.only(bottom: _gap),
+        padding: EdgeInsets.only(bottom: gap),
         child: _Glass(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              24,
-              _headerInset,
-              24,
-              _headerInset,
-            ),
+            padding: EdgeInsets.fromLTRB(24, _headerInset, 24, bottomInset),
             child: row,
           ),
         ),
@@ -61,14 +72,9 @@ class FrostedBar extends StatelessWidget {
     }
     // Frosted: the glass runs through the gap, fading out.
     return _Glass(
-      fade: _fade,
+      fade: fade,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          24,
-          _headerInset,
-          24,
-          _headerInset + _gap,
-        ),
+        padding: EdgeInsets.fromLTRB(24, _headerInset, 24, bottomInset + gap),
         child: row,
       ),
     );

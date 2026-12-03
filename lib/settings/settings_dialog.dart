@@ -192,7 +192,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _Tab.theme => Symbols.palette,
             _Tab.data => Symbols.database,
             _Tab.export => Symbols.download,
-            _Tab.mcp => Symbols.hub,
+            _Tab.mcp => Symbols.terminal,
           },
           label: switch (t) {
             _Tab.theme => 'Theme',

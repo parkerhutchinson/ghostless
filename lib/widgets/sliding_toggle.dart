@@ -27,7 +27,16 @@ class SlidingToggle<T> extends StatefulWidget {
     required this.segments,
     required this.selected,
     required this.onChanged,
+    this.iconsOnly = false,
+    this.labelTooltips = true,
   });
+
+  /// With [iconsOnly]: each label shown on hover.
+  final bool labelTooltips;
+
+  /// Each segment's icon alone, its label as a tooltip (somewhere short of
+  /// room).
+  final bool iconsOnly;
 
   final List<ToggleSegment<T>> segments;
   final T selected;
@@ -125,6 +134,8 @@ class _SlidingToggleState<T> extends State<SlidingToggle<T>> {
                         Expanded(
                           child: _Segment(
                             segment: s,
+                            iconOnly: widget.iconsOnly && s.icon != null,
+                            tooltip: widget.labelTooltips,
                             selected: s.value == selected,
                             onTap: () => _pick(s.value),
                           ),
@@ -146,8 +157,12 @@ class _Segment<T> extends StatefulWidget {
     required this.segment,
     required this.selected,
     required this.onTap,
+    this.iconOnly = false,
+    this.tooltip = true,
   });
+  final bool tooltip;
   final ToggleSegment<T> segment;
+  final bool iconOnly;
   final bool selected;
   final VoidCallback onTap;
 
@@ -160,17 +175,18 @@ class _SegmentState<T> extends State<_Segment<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final _Segment(:segment, :selected, :onTap) = widget;
+    final _Segment(:segment, :selected, :onTap, :iconOnly) = widget;
     final s = segment;
     // Dark on the accent, the text color off it; changing as the fill
     // slides under.
     final color = selected
         ? Theme.of(context).colorScheme.onPrimary
         : context.colors.text;
-    return Semantics(
+    final segmentView = Semantics(
       button: true,
       selected: selected,
       onTap: onTap,
+      label: iconOnly ? s.label : null,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
@@ -187,7 +203,7 @@ class _SegmentState<T> extends State<_Segment<T>> {
                 ? Theme.of(context).hoverColor
                 : Colors.transparent,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.symmetric(horizontal: iconOnly ? 8 : 12),
               child: TweenAnimationBuilder<Color?>(
                 tween: ColorTween(end: color),
                 duration: SlidingToggle.duration,
@@ -199,15 +215,16 @@ class _SegmentState<T> extends State<_Segment<T>> {
                   children: [
                     if (s.icon case final icon?)
                       Icon(icon, size: 16, color: color),
-                    Text(
-                      s.label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w400,
-                        color: color,
+                    if (!iconOnly)
+                      Text(
+                        s.label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w400,
+                          color: color,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -216,5 +233,9 @@ class _SegmentState<T> extends State<_Segment<T>> {
         ),
       ),
     );
+    // Icon only: the label on hover.
+    return iconOnly && widget.tooltip
+        ? Tooltip(message: s.label, child: segmentView)
+        : segmentView;
   }
 }

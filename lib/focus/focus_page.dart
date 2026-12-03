@@ -138,11 +138,11 @@ class _FocusPageState extends State<FocusPage> {
             FrostedBar(
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Focus',
                       style: TextStyle(
-                        fontSize: 26,
+                        fontSize: pageTitleSize(context),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -308,58 +308,70 @@ class _FocusPageState extends State<FocusPage> {
         if (picked.isEmpty)
           _Empty(onAdd: () => _addTasks(all, session))
         else ...[
-          // The list view's table: its header, then its rows.
-          TaskTable.header(context, showAssignee: false, showColumn: true),
-          LayoutBuilder(
-            builder: (context, constraints) => Column(
+          // The list view's table: its header, then its rows. Narrow, it
+          // widens and scrolls left and right, as the list view does.
+          _SidewaysTable(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (i, t) in picked.indexed)
-                  _dragSlot(
-                    context,
-                    picked,
-                    all,
-                    i,
-                    width: constraints.maxWidth,
-                    // Boxed as a list view section's rows: the sides, a
-                    // line between rows (the header's is above the first),
-                    // the bottom under the last; on the card shade.
-                    child: DecoratedBox(
-                      position: DecorationPosition.foreground,
-                      decoration: BoxDecoration(
-                        border: Border(
-                          left: line,
-                          right: line,
-                          top: i == 0 ? BorderSide.none : line,
-                          bottom: i == picked.length - 1
-                              ? line
-                              : BorderSide.none,
-                        ),
-                      ),
-                      child: ColoredBox(
-                        color: context.colors.card,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _row(t),
-                            // Opened by the row's subtasks toggle, as in
-                            // the list view.
-                            if (_expanded.contains(t.id) &&
-                                t.subtasks.isNotEmpty)
-                              SubtaskList(
-                                task: t,
-                                onToggle: (id) =>
-                                    widget.tasks.toggleSubtask(t.id, id),
-                                onMove: (id, index) =>
-                                    widget.tasks.moveSubtask(t.id, id, index),
+                TaskTable.header(
+                  context,
+                  showAssignee: false,
+                  showColumn: true,
+                ),
+                LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, t) in picked.indexed)
+                        _dragSlot(
+                          context,
+                          picked,
+                          all,
+                          i,
+                          width: constraints.maxWidth,
+                          // Boxed as a list view section's rows: the sides, a
+                          // line between rows (the header's is above the first),
+                          // the bottom under the last; on the card shade.
+                          child: DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: BoxDecoration(
+                              border: Border(
+                                left: line,
+                                right: line,
+                                top: i == 0 ? BorderSide.none : line,
+                                bottom: i == picked.length - 1
+                                    ? line
+                                    : BorderSide.none,
                               ),
-                          ],
+                            ),
+                            child: ColoredBox(
+                              color: context.colors.card,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _row(t),
+                                  // Opened by the row's subtasks toggle, as in
+                                  // the list view.
+                                  if (_expanded.contains(t.id) &&
+                                      t.subtasks.isNotEmpty)
+                                    SubtaskList(
+                                      task: t,
+                                      onToggle: (id) =>
+                                          widget.tasks.toggleSubtask(t.id, id),
+                                      onMove: (id, index) => widget.tasks
+                                          .moveSubtask(t.id, id, index),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      // Below the last row: dropped here, a row goes to the end.
+                      _endSlot(picked, all),
+                    ],
                   ),
-                // Below the last row: dropped here, a row goes to the end.
-                _endSlot(picked, all),
+                ),
               ],
             ),
           ),
@@ -496,6 +508,58 @@ class _FocusPageState extends State<FocusPage> {
 /// typed), then Start. Once started, [timer] slides
 /// up over it, clipped to it and exactly its height, and End session
 /// slides it back down.
+/// The task table: narrower than [_minWidth], it widens to
+/// [_scrollWidth] and scrolls left and right (with a scrollbar along its
+/// bottom), like the list view's, instead of squeezing its columns.
+class _SidewaysTable extends StatefulWidget {
+  const _SidewaysTable({required this.child});
+  final Widget child;
+
+  static const _minWidth = 700.0;
+  static const _scrollWidth = 800.0;
+
+  @override
+  State<_SidewaysTable> createState() => _SidewaysTableState();
+}
+
+class _SidewaysTableState extends State<_SidewaysTable> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth >= _SidewaysTable._minWidth) {
+        return widget.child;
+      }
+      return Scrollbar(
+        controller: _scroll,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            // No stretch past the ends: a SingleChildScrollView snaps
+            // back from one whenever it's laid out again.
+            physics: const ClampingScrollPhysics(),
+            // Room under the rows for the scrollbar.
+            padding: const EdgeInsets.only(bottom: 14),
+            child: SizedBox(
+              width: _SidewaysTable._scrollWidth,
+              child: widget.child,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _SessionArea extends StatelessWidget {
   const _SessionArea({
     required this.timer,

@@ -18,6 +18,7 @@ import 'tasks/label_colors.dart';
 import 'settings/settings_repository.dart';
 import 'tasks/task_repository.dart';
 import 'traffic_lights.dart';
+import 'widgets/sidebar_drawer.dart';
 import 'comments/comment_repository.dart';
 import 'comments/comments_scope.dart';
 import 'status/status_update.dart';
@@ -74,7 +75,7 @@ Future<void> main() async {
   window.isWindowControlButtonsVisible = false;
   window.backgroundColor = appBackground.toNative();
   window.setSize(const Size(1200, 800).toNative(), false);
-  window.minimumSize = const Size(800, 600).toNative();
+  window.minimumSize = const Size(450, 600).toNative();
   window.center();
   window.show();
 
@@ -253,66 +254,69 @@ class MainApp extends StatelessWidget {
       // follow the color, never the image.
       // Built again when files arrive from storage: a background picked on
       // another Mac shows once its image is here.
-      builder: (context, child) => ValueListenableBuilder(
-        valueListenable: fileArrivals,
-        builder: (context, _, _) => StreamBuilder<Background?>(
-          stream: settings.watchBackground(),
-          initialData: settings.background,
-          builder: (context, snap) {
-            final ImageProvider? image = switch (snap.data) {
-              null => null,
-              // Not here yet (still coming from storage): the color.
-              ImageBackground(:final fileName)
-                  when !settings.backgroundFile(fileName).existsSync() =>
-                null,
-              ImageBackground(:final fileName) => FileImage(
-                settings.backgroundFile(fileName),
-              ),
-            };
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                color: base,
-                image: image == null
-                    ? null
-                    : DecorationImage(
-                        image: image,
-                        fit: BoxFit.cover,
-                        // Missing file (deleted outside the app): the color.
-                        onError: (_, _) {},
-                      ),
-              ),
-              // Above the navigator, so dialogs (the task form) see it too.
-              child: BackgroundImageScope(
-                image: image,
-                child: ProfilesScope.watching(
-                  profiles,
-                  child: CommentsScope.watching(
-                    comments,
-                    me: () => profiles.current?.id,
-                    child: LabelColors.watching(
-                      projects,
-                      child: StatusUpdatesScope(
-                        repo:
-                            statusUpdates ??
-                            StatusUpdateRepository(data.store, projects),
-                        me: () => profiles.current?.id,
-                        child: FocusSessionsScope(
-                          focus: focus ?? FocusRepository(data.store),
-                          child: switch (reminders) {
-                            final service? => RemindersScope(
-                              service: service,
-                              child: child!,
-                            ),
-                            null => child!,
-                          },
+      // Dialogs as wide as the view while the sidebar is hidden.
+      builder: (context, child) => NarrowDialogTheme(
+        child: ValueListenableBuilder(
+          valueListenable: fileArrivals,
+          builder: (context, _, _) => StreamBuilder<Background?>(
+            stream: settings.watchBackground(),
+            initialData: settings.background,
+            builder: (context, snap) {
+              final ImageProvider? image = switch (snap.data) {
+                null => null,
+                // Not here yet (still coming from storage): the color.
+                ImageBackground(:final fileName)
+                    when !settings.backgroundFile(fileName).existsSync() =>
+                  null,
+                ImageBackground(:final fileName) => FileImage(
+                  settings.backgroundFile(fileName),
+                ),
+              };
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: base,
+                  image: image == null
+                      ? null
+                      : DecorationImage(
+                          image: image,
+                          fit: BoxFit.cover,
+                          // Missing file (deleted outside the app): the color.
+                          onError: (_, _) {},
+                        ),
+                ),
+                // Above the navigator, so dialogs (the task form) see it too.
+                child: BackgroundImageScope(
+                  image: image,
+                  child: ProfilesScope.watching(
+                    profiles,
+                    child: CommentsScope.watching(
+                      comments,
+                      me: () => profiles.current?.id,
+                      child: LabelColors.watching(
+                        projects,
+                        child: StatusUpdatesScope(
+                          repo:
+                              statusUpdates ??
+                              StatusUpdateRepository(data.store, projects),
+                          me: () => profiles.current?.id,
+                          child: FocusSessionsScope(
+                            focus: focus ?? FocusRepository(data.store),
+                            child: switch (reminders) {
+                              final service? => RemindersScope(
+                                service: service,
+                                child: child!,
+                              ),
+                              null => child!,
+                            },
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
       home: Scaffold(

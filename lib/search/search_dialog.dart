@@ -149,6 +149,7 @@ class _SearchDialogState extends State<_SearchDialog> {
 
   /// How far down the window the box sits.
   static const _topFraction = 0.34;
+  static const _narrowTopFraction = 0.12;
 
   /// The most the results can show: [_maxListHeight], or less in a
   /// short window, so they end above its bottom.
@@ -157,8 +158,10 @@ class _SearchDialogState extends State<_SearchDialog> {
   @override
   Widget build(BuildContext context) {
     final words = searchWords(_query.text);
-    final window = MediaQuery.sizeOf(context).height;
-    final top = window * _topFraction;
+    final size = MediaQuery.sizeOf(context);
+    final window = size.height;
+    // Higher up in a narrow window (under 700px wide).
+    final top = window * (size.width < 700 ? _narrowTopFraction : _topFraction);
     final muted = TextStyle(fontSize: 13, color: context.colors.mutedText);
     return Align(
       alignment: Alignment.topCenter,

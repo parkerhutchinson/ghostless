@@ -58,6 +58,7 @@ class _StatusDialogState extends State<_StatusDialog> {
   /// The form for a new update, starting at the project's status.
   void _startNew() => setState(() {
     _shown = null;
+    _paneOpen = true;
     _editing = null;
     _fill(widget.project.status, '');
   });
@@ -206,88 +207,129 @@ class _StatusDialogState extends State<_StatusDialog> {
       _shown = updates.firstOrNull?.id;
     }
     final shown = updates.where((u) => u.id == _shown).firstOrNull;
+    // A narrow window: one thing at a time. The form alone when there are
+    // no updates yet; otherwise the updates, then the one clicked (or
+    // the form, from New status) in their place, with a way back.
+    final narrow = MediaQuery.sizeOf(context).width < _oneColumnWidth;
+    _oneColumn = narrow && updates.isNotEmpty;
+    // New status, at the list's bottom right: on the list only (not over
+    // an update or the form), and only when it would do something.
+    final showNew = narrow ? !_paneOpen : shown != null;
+    final list = _withNewStatus(
+      showNew,
+      ColoredBox(
+        // One color across the whole dialog: the card shade.
+        color: colors.card,
+        // A table like the list view's: one row per update.
+        child: updates.isEmpty
+            ? const _NoUpdates()
+            : BottomFadeScrollView(
+                padding: const EdgeInsets.only(bottom: bottomFadeHeight),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final u in updates)
+                      _UpdateRow(
+                        update: u,
+                        selected: !narrow && u.id == shown?.id,
+                        onTap: () => setState(() {
+                          // Leaving an edit drops it.
+                          if (_editing != u.id) _editing = null;
+                          _shown = u.id;
+                          _paneOpen = true;
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+      ),
+    );
+    final pane = switch (shown) {
+      // Being edited: the form, filled in with it.
+      final shown? when shown.id == _editing => _form(scope, editing: shown),
+      final shown? => _UpdateDetail(
+        key: ValueKey(shown.id),
+        update: shown,
+        // Only its author can edit or delete it.
+        onEdit: scope != null && scope.me() == shown.authorId
+            ? () => _startEdit(shown)
+            : null,
+        onDelete: scope != null && scope.me() == shown.authorId
+            ? () => _delete(scope, shown, updates)
+            : null,
+      ),
+      null => _form(scope),
+    };
+    final Widget body;
+    if (narrow) {
+      body = updates.isEmpty ? _form(scope) : (_paneOpen ? pane : list);
+    } else {
+      body = LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              // Shrinks with the dialog: 340 at its full width (920), the
+              // same share of a narrower one.
+              width: (constraints.maxWidth * 340 / 920).clamp(0, 340),
+              child: list,
+            ),
+            VerticalDivider(width: 1, thickness: 1, color: colors.cardBorder),
+            Expanded(child: pane),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _header(context, newEnabled: shown != null),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 340,
-                child: ColoredBox(
-                  // One color across the whole dialog: the card shade.
-                  color: colors.card,
-                  // A table like the list view's: column names, then
-                  // one row per update.
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: updates.isEmpty
-                            ? const _NoUpdates()
-                            : BottomFadeScrollView(
-                                padding: const EdgeInsets.only(
-                                  bottom: bottomFadeHeight,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final u in updates)
-                                      _UpdateRow(
-                                        update: u,
-                                        selected: u.id == shown?.id,
-                                        onTap: () => setState(() {
-                                          // Leaving an edit drops it.
-                                          if (_editing != u.id) {
-                                            _editing = null;
-                                          }
-                                          _shown = u.id;
-                                        }),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              VerticalDivider(width: 1, thickness: 1, color: colors.cardBorder),
-              Expanded(
-                child: switch (shown) {
-                  // Being edited: the form, filled in with it.
-                  final shown? when shown.id == _editing => _form(
-                    scope,
-                    editing: shown,
-                  ),
-                  final shown? => _UpdateDetail(
-                    key: ValueKey(shown.id),
-                    update: shown,
-                    // Only its author can edit or delete it.
-                    onEdit: scope != null && scope.me() == shown.authorId
-                        ? () => _startEdit(shown)
-                        : null,
-                    onDelete: scope != null && scope.me() == shown.authorId
-                        ? () => _delete(scope, shown, updates)
-                        : null,
-                  ),
-                  null => _form(scope),
-                },
-              ),
-            ],
-          ),
-        ),
+        _header(context, onBack: _oneColumn && _paneOpen ? _backToList : null),
+        Expanded(child: body),
       ],
     );
   }
 
+  /// [list] with New status at its bottom right when [show].
+  Widget _withNewStatus(bool show, Widget list) => !show
+      ? list
+      : Stack(
+          children: [
+            Positioned.fill(child: list),
+            // Like the New task button: a small + on the accent.
+            Positioned(
+              right: 24,
+              bottom: 24,
+              child: FloatingActionButton.small(
+                // Not the page's New task button's hero.
+                heroTag: null,
+                tooltip: 'New status',
+                onPressed: _startNew,
+                child: const Icon(Symbols.add),
+              ),
+            ),
+          ],
+        );
+
+  /// Narrower than this (the window), the dialog shows one column.
+  static const _oneColumnWidth = 700.0;
+
+  /// One column with updates to list (set as it's laid out).
+  bool _oneColumn = false;
+
+  /// One column: an update or the form showing in place of the list.
+  bool _paneOpen = false;
+
+  /// One column: back from an update or the form to the list.
+  void _backToList() => setState(() {
+    _paneOpen = false;
+    _editing = null;
+    _fill(widget.project.status, '');
+  });
+
   /// "Status of" the project, across the whole dialog with a line under
   /// it; at the right, New status (back to the form, kept as it was
   /// left) and close.
-  Widget _header(BuildContext context, {required bool newEnabled}) {
+  Widget _header(BuildContext context, {VoidCallback? onBack}) {
     final colors = context.colors;
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 14, 12),
@@ -297,6 +339,20 @@ class _StatusDialogState extends State<_StatusDialog> {
       child: Row(
         spacing: 12,
         children: [
+          // One column, past the list: back to it.
+          if (onBack != null)
+            IconButton(
+              tooltip: 'Back',
+              iconSize: 20,
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                fixedSize: const Size.square(30),
+                minimumSize: const Size.square(30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: onBack,
+              icon: Icon(Symbols.arrow_back, color: colors.text),
+            ),
           Expanded(
             child: Text(
               'Status of ${widget.project.name}',
@@ -308,11 +364,6 @@ class _StatusDialogState extends State<_StatusDialog> {
                 color: colors.text,
               ),
             ),
-          ),
-          FilledButton.icon(
-            onPressed: newEnabled ? _startNew : null,
-            icon: const Icon(Symbols.add, size: 18),
-            label: const Text('New status'),
           ),
           // Closes without posting, like Cancel.
           IconButton(
@@ -379,6 +430,9 @@ class _StatusDialogState extends State<_StatusDialog> {
             TextButton(
               onPressed: editing != null
                   ? _cancelEdit
+                  // One column, from the list: back to it.
+                  : _oneColumn
+                  ? _backToList
                   : () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
@@ -689,7 +743,7 @@ class _StatusOption extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 10,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       color: colors.text,
                     ),

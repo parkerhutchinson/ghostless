@@ -449,10 +449,17 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
               ? 'Start again'
               : 'Resume',
           onPressed: _toggle,
-          style: IconButton.styleFrom(
-            backgroundColor: scheme.primary,
-            foregroundColor: scheme.onPrimary,
-          ),
+          // Play on the accent; Pause a plain button, like Edit beside it.
+          style: running
+              ? IconButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: colors.text,
+                  side: BorderSide(color: colors.cardBorder),
+                )
+              : IconButton.styleFrom(
+                  backgroundColor: scheme.primary,
+                  foregroundColor: scheme.onPrimary,
+                ),
           icon: Icon(running ? Symbols.pause : Symbols.play_arrow, size: 20),
         ),
         IconButton.outlined(

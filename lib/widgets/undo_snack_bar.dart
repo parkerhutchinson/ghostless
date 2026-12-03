@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_theme.dart';
-import '../layout.dart';
+import 'sidebar_drawer.dart';
 
 /// How long an Undo snack bar stays up.
 const undoSnackBarDuration = Duration(seconds: 10);
@@ -80,7 +80,7 @@ class _UndoToastState extends State<_UndoToast>
     final on = scheme.onPrimary;
     // Centered in the pane right of the sidebar, not the whole window.
     return Padding(
-      padding: const EdgeInsets.only(left: sidebarWidth),
+      padding: EdgeInsets.only(left: paneLeft(context)),
       child: Center(
         child: Container(
           width: 380,

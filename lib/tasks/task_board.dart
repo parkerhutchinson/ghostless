@@ -666,16 +666,25 @@ class BoardSortButton extends StatelessWidget {
       // A square like the search button (border, the background color);
       // while sorted, on the accent (like the setting in effect in its
       // menu), so it shows at a glance.
-      style: IconButton.styleFrom(
-        fixedSize: const Size.square(32),
-        minimumSize: const Size.square(32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: current == null
-            ? context.colors.surface
-            : scheme.primary,
-        side: BorderSide(color: context.colors.cardBorder),
-        shape: formShape,
-      ),
+      style:
+          IconButton.styleFrom(
+            fixedSize: const Size.square(32),
+            minimumSize: const Size.square(32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            side: BorderSide(color: context.colors.cardBorder),
+            shape: formShape,
+          ).copyWith(
+            // Like the search button: the hover shade while hovered (or
+            // pressed). Sorted, it stays on the accent.
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (s) => current != null
+                  ? scheme.primary
+                  : s.contains(WidgetState.hovered) ||
+                        s.contains(WidgetState.pressed)
+                  ? context.colors.hover
+                  : context.colors.surface,
+            ),
+          ),
       icon: Icon(
         Symbols.swap_vert,
         color: current == null ? context.colors.text : scheme.onPrimary,

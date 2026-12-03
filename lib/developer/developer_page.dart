@@ -127,10 +127,13 @@ class _DeveloperPageState extends State<DeveloperPage>
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const FrostedBar(
+      FrostedBar(
         child: Text(
           'Developer',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: pageTitleSize(context),
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       Expanded(

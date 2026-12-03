@@ -35,17 +35,32 @@ class _BottomFadeState extends State<BottomFade> {
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.black, _more ? Colors.transparent : Colors.black],
-            stops: [
-              rect.height <= bottomFadeHeight
-                  ? 0
-                  : (rect.height - bottomFadeHeight) / rect.height,
-              1,
-            ],
-          ).createShader(rect),
+          shaderCallback: (rect) {
+            final start = rect.height <= bottomFadeHeight
+                ? 0.0
+                : (rect.height - bottomFadeHeight) / rect.height;
+            // Eased in and out (smoothstep), not a straight ramp: a ramp
+            // shows a hard line where it starts.
+            const steps = 16;
+            return LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black,
+                for (var i = 1; i <= steps; i++)
+                  _more
+                      ? Colors.black.withValues(
+                          alpha: 1 - Curves.easeInOut.transform(i / steps),
+                        )
+                      : Colors.black,
+              ],
+              stops: [
+                0,
+                for (var i = 1; i <= steps; i++)
+                  start + (1 - start) * i / steps,
+              ],
+            ).createShader(rect);
+          },
           child: widget.child,
         ),
       ),

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../layout.dart';
+import 'sidebar_drawer.dart';
 
 /// Opens a dialog centered in the view pane (right of the sidebar), not
 /// the whole window: every modal opened from inside a view pane (a
@@ -21,7 +21,8 @@ Future<T?> showPaneDialog<T>({
   barrierColor: barrierColor,
   barrierDismissible: barrierDismissible,
   builder: (context) => Padding(
-    padding: EdgeInsets.only(left: inPane ? sidebarWidth : 0),
+    // Nothing to clear while the sidebar is hidden (a narrow window).
+    padding: EdgeInsets.only(left: inPane ? paneLeft(context) : 0),
     child: Builder(builder: builder),
   ),
 );

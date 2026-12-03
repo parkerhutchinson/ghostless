@@ -182,10 +182,13 @@ class _ActivityPageState extends State<ActivityPage> {
           FrostedBar(
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Activity',
-                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: pageTitleSize(context),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 if (snap.requireData.any((a) => !_hidden.contains(a.id)))

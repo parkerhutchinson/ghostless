@@ -274,8 +274,12 @@ class _CompanyPageState extends State<CompanyPage>
       children: [
         FrostedBar(
           child: Text(
-            account?.businessOrgName ?? 'Company',
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+            // The view's name, as in the sidebar.
+            'Company',
+            style: TextStyle(
+              fontSize: pageTitleSize(context),
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         Expanded(
@@ -425,7 +429,7 @@ class _CompanyPageState extends State<CompanyPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // The one list heading style; the tiles' top border is under it.
-        const ListHeading('Company'),
+        const ListHeading('Details'),
         if (repo == null)
           tiles((total: 0, done: 0, projects: 0))
         else

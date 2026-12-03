@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -17,6 +19,7 @@ import '../widgets/bottom_fade.dart';
 import '../widgets/loading_spinner.dart';
 import '../settings/background.dart';
 import '../widgets/frosted_bar.dart';
+import '../widgets/sidebar_drawer.dart';
 import '../widgets/undo_snack_bar.dart';
 import 'task.dart';
 import 'task_board.dart';
@@ -523,8 +526,31 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
     });
   }
 
+  /// While the sidebar is hidden (a narrow window), the status button
+  /// leaves the header's row and sits centred on the header's bottom edge.
+  /// The bottom buttons' band: twice their height with margins, so its
+  /// fade is long and soft.
+  static const _bottomBand = (fabMargin * 2 + SlidingToggle.height) * 2;
+
+  /// Narrower than this, the sort, view switcher and status leave the
+  /// header for the bottom, beside the New task button.
+  static const _bottomControlsWidth = 600.0;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _build(
+    context,
+    compactStatus: sidebarCollapsed(context),
+    controlsAtBottom: MediaQuery.sizeOf(context).width < _bottomControlsWidth,
+  );
+
+  Widget _build(
+    BuildContext context, {
+    required bool compactStatus,
+    required bool controlsAtBottom,
+  }) {
+    final onStatus = _project == null || _project!.isPersonal
+        ? null
+        : () => showStatusDialog(context, project: _project!);
     return Stack(
       children: [
         Column(
@@ -551,9 +577,10 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
               // A shared project's status, after the star (none on a
               // personal project).
               status: _project?.status,
-              onStatus: _project == null || _project!.isPersonal
-                  ? null
-                  : () => showStatusDialog(context, project: _project!),
+              onStatus: onStatus,
+              // With the sidebar hidden: just its color dot, boxed.
+              compactStatus: compactStatus,
+              controlsInHeader: !controlsAtBottom,
             ),
             Expanded(
               child: StreamBuilder<List<Task>>(
@@ -672,16 +699,81 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
             ),
           ],
         ),
+        // A very narrow window: a band of the background color behind
+        // the bottom buttons, fading from 80% at the window's bottom edge
+        // to nothing, so gradually its top edge can't be seen.
+        if (controlsAtBottom)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: _bottomBand,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    // A cubic ease: the opacity creeps up from nothing
+                    // over the top half (a straight ramp, or a gentle
+                    // ease, shows a line where it stops).
+                    colors: [
+                      for (var i = 0; i <= 24; i++)
+                        context.colors.surface.withValues(
+                          alpha: 0.8 * math.pow(i / 24, 3),
+                        ),
+                    ],
+                    stops: [for (var i = 0; i <= 24; i++) i / 24],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // A very narrow window: the status, sort and view switcher at
+        // the bottom, centred across the window, staying put as the page
+        // scrolls. Level with the New task button's middle.
+        if (controlsAtBottom)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: fabMargin,
+            child: SizedBox(
+              // The New task button's height, so they line up with it.
+              height: SlidingToggle.height,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 8,
+                children: [
+                  // No tooltips at the bottom.
+                  _viewSwitcher(
+                    context,
+                    view: _view,
+                    onChanged: _switchView,
+                    tooltips: false,
+                  ),
+                ],
+              ),
+            ),
+          ),
         // Not on the dashboard, which shows no tasks to add to.
         if (_view != TaskView.dashboard || _project == null)
           Positioned(
             right: fabMargin,
             bottom: fabMargin,
-            // The small size: 40px square instead of 56.
-            child: FloatingActionButton.small(
-              onPressed: _create,
-              child: const Icon(Symbols.add),
-            ),
+            // The small size: 40px square instead of 56; with the
+            // controls at the bottom, their 32 instead.
+            child: controlsAtBottom
+                ? SizedBox.square(
+                    dimension: SlidingToggle.height,
+                    child: FloatingActionButton.small(
+                      onPressed: _create,
+                      child: const Icon(Symbols.add, size: 20),
+                    ),
+                  )
+                : FloatingActionButton.small(
+                    onPressed: _create,
+                    child: const Icon(Symbols.add),
+                  ),
           ),
       ],
     );
@@ -692,7 +784,15 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
 /// dot and name in a 4px box (a muted "Set status" when there's none).
 /// Opens the status dialog, to read the updates and post a new one.
 class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status, required this.onOpen});
+  const _StatusChip({
+    required this.status,
+    required this.onOpen,
+    this.dotOnly = false,
+  });
+
+  /// Just the color dot (an empty ring with no status), in its box; the
+  /// name in the tooltip.
+  final bool dotOnly;
   final ProjectStatus? status;
   final VoidCallback onOpen;
 
@@ -700,7 +800,9 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Tooltip(
-      message: 'Status updates',
+      message: dotOnly
+          ? '${status?.label ?? 'No status'} · Status updates'
+          : 'Status updates',
       waitDuration: const Duration(milliseconds: 600),
       child: Material(
         color: colors.surface,
@@ -714,22 +816,25 @@ class _StatusChip extends StatelessWidget {
           child: SizedBox(
             height: 28,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: EdgeInsets.symmetric(horizontal: dotOnly ? 9 : 10),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 7,
                 children: [
                   if (status case final s?)
-                    Icon(Icons.circle, size: 10, color: s.color),
-                  Text(
-                    status?.label ?? 'Set status',
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: status == null ? colors.mutedText : colors.text,
+                    Icon(Icons.circle, size: 10, color: s.color)
+                  else if (dotOnly)
+                    Icon(Symbols.circle, size: 10, color: colors.mutedText),
+                  if (!dotOnly)
+                    Text(
+                      status?.label ?? 'Set status',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: status == null ? colors.mutedText : colors.text,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -739,6 +844,52 @@ class _StatusChip extends StatelessWidget {
     );
   }
 }
+
+/// The sort button, faded out (and not clickable) while not [show]n.
+Widget _sortControl({
+  required TaskSort? sort,
+  required ValueChanged<TaskSort?> onSort,
+  required bool show,
+}) => IgnorePointer(
+  ignoring: !show,
+  child: AnimatedOpacity(
+    opacity: show ? 1 : 0,
+    duration: const Duration(milliseconds: 250),
+    curve: Curves.easeOut,
+    child: BoardSortButton(sort: sort, onSort: onSort),
+  ),
+);
+
+/// Board / List / Dash: icons only in a narrow window.
+Widget _viewSwitcher(
+  BuildContext context, {
+  required TaskView view,
+  required ValueChanged<TaskView> onChanged,
+  bool tooltips = true,
+}) => SlidingToggle<TaskView>(
+  labelTooltips: tooltips,
+  // Narrow window: icons only.
+  iconsOnly: MediaQuery.sizeOf(context).width < 700,
+  segments: const [
+    ToggleSegment(
+      value: TaskView.board,
+      icon: Symbols.view_week,
+      label: 'Board',
+    ),
+    ToggleSegment(
+      value: TaskView.list,
+      icon: Symbols.view_agenda,
+      label: 'List',
+    ),
+    ToggleSegment(
+      value: TaskView.dashboard,
+      icon: Symbols.space_dashboard,
+      label: 'Dash',
+    ),
+  ],
+  selected: view,
+  onChanged: onChanged,
+);
 
 class _Header extends StatelessWidget {
   const _Header({
@@ -753,6 +904,8 @@ class _Header extends StatelessWidget {
     this.onToggleFavorite,
     this.status,
     this.onStatus,
+    this.compactStatus = false,
+    this.controlsInHeader = true,
     this.sort,
     this.onSort,
     this.showSort = true,
@@ -769,6 +922,13 @@ class _Header extends StatelessWidget {
   /// updates (null: not shown, as on a personal project).
   final ProjectStatus? status;
   final VoidCallback? onStatus;
+
+  /// The status as just its color dot in a box (a narrow window).
+  final bool compactStatus;
+
+  /// The view switcher in the header's row; false: it's at the bottom
+  /// (a very narrow window).
+  final bool controlsInHeader;
 
   /// The star after the title: in favorites or not.
   final bool favorite;
@@ -795,15 +955,17 @@ class _Header extends StatelessWidget {
   /// dot; nothing on pages that aren't one project.
   Widget? _leading(BuildContext context) {
     final scope = ProfilesScope.maybeOf(context);
+    // About 30% smaller in a narrow window (with the half-size title).
+    final size = MediaQuery.sizeOf(context).width < 700 ? 20.0 : 28.0;
     if (scope?.find(ownerId) case final owner?) {
       return ProfileAvatar(
         profile: owner,
         image: scope!.imageOf(owner),
-        size: 28,
+        size: size,
       );
     }
     if (color case final color?) {
-      return ProjectIcon.of(color: color, logo: logo, size: 28);
+      return ProjectIcon.of(color: color, logo: logo, size: size);
     }
     return null;
   }
@@ -840,7 +1002,8 @@ class _Header extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 26,
+                        // Half size in a narrow window.
+                        fontSize: pageTitleSize(context),
                         fontWeight: FontWeight.w700,
                         color: titleColor,
                       ),
@@ -872,43 +1035,22 @@ class _Header extends StatelessWidget {
                   ),
                 if (onStatus case final open?) ...[
                   const SizedBox(width: 4),
-                  _StatusChip(status: status, onOpen: open),
+                  _StatusChip(
+                    status: status,
+                    onOpen: open,
+                    dotOnly: compactStatus,
+                  ),
                 ],
               ],
             ),
           ),
-          // The board's sort, left of the view switcher.
+          // The board's sort, left of the view switcher (the switcher
+          // at the bottom instead in a very narrow window, leaving the
+          // sort beside search).
           if (onSort case final onSort?)
-            IgnorePointer(
-              ignoring: !showSort,
-              child: AnimatedOpacity(
-                opacity: showSort ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOut,
-                child: BoardSortButton(sort: sort, onSort: onSort),
-              ),
-            ),
-          SlidingToggle<TaskView>(
-            segments: const [
-              ToggleSegment(
-                value: TaskView.board,
-                icon: Symbols.view_week,
-                label: 'Board',
-              ),
-              ToggleSegment(
-                value: TaskView.list,
-                icon: Symbols.view_agenda,
-                label: 'List',
-              ),
-              ToggleSegment(
-                value: TaskView.dashboard,
-                icon: Symbols.space_dashboard,
-                label: 'Dash',
-              ),
-            ],
-            selected: view,
-            onChanged: onViewChanged,
-          ),
+            _sortControl(sort: sort, onSort: onSort, show: showSort),
+          if (controlsInHeader)
+            _viewSwitcher(context, view: view, onChanged: onViewChanged),
           // Search: a square the toggle's height, in its style (border,
           // the background color).
           if (onSearch case final search?)
@@ -917,14 +1059,23 @@ class _Header extends StatelessWidget {
               onPressed: search,
               iconSize: 18,
               padding: EdgeInsets.zero,
-              style: IconButton.styleFrom(
-                fixedSize: const Size.square(32),
-                minimumSize: const Size.square(32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                backgroundColor: context.colors.surface,
-                side: BorderSide(color: context.colors.cardBorder),
-                shape: formShape,
-              ),
+              style:
+                  IconButton.styleFrom(
+                    fixedSize: const Size.square(32),
+                    minimumSize: const Size.square(32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide(color: context.colors.cardBorder),
+                    shape: formShape,
+                  ).copyWith(
+                    // The hover shade while hovered (or pressed).
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (s) =>
+                          s.contains(WidgetState.hovered) ||
+                              s.contains(WidgetState.pressed)
+                          ? context.colors.hover
+                          : context.colors.surface,
+                    ),
+                  ),
               icon: Icon(Symbols.search, color: context.colors.text),
             ),
         ],
@@ -1022,11 +1173,40 @@ class _TaskListState extends State<_TaskList> {
   /// The list's scroll, for its scrollbar (outside the fade).
   final _scroll = ScrollController();
 
+  /// Narrower than [_minWidth]: each section's table (its column header
+  /// and rows) widens to [_scrollWidth] and scrolls left and right on its
+  /// own; the sections' headings and "Add section" stay put.
+  static const _minWidth = 700.0;
+  static const _scrollWidth = 800.0;
+
+  /// Scrolling sideways (set as the list is laid out).
+  var _narrow = false;
+
+  /// Each section's sideways scroll, by column id: its header and rows
+  /// move together.
+  final _sideways = <String, _SidewaysGroup>{};
+
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
   }
+
+  /// While narrow: [child], part of [column]'s table, at the table's
+  /// width and scrolled sideways with the rest of that section's table.
+  Widget _sidewaysIn(
+    TaskColumn column,
+    Widget child, {
+    bool scrollbar = false,
+  }) => !_narrow
+      ? child
+      : _SidewaysPart(
+          group: _sideways.putIfAbsent(column.id, _SidewaysGroup.new),
+          // The list's side margins (24 each) are outside it.
+          width: _scrollWidth - 48,
+          scrollbar: scrollbar,
+          child: child,
+        );
 
   /// Drops [dragged] into [column]'s [group] just before [beforeId], or at
   /// the end when null.
@@ -1090,23 +1270,28 @@ class _TaskListState extends State<_TaskList> {
       }
     }
     final keys = {for (final (k, item) in items.indexed) item.key: k};
+    return LayoutBuilder(
+      builder: (context, outer) {
+        _narrow = outer.maxWidth < _minWidth;
+        return _table(context, items, keys, narrow: _narrow);
+      },
+    );
+  }
+
+  Widget _table(
+    BuildContext context,
+    List<_ListItem> items,
+    Map<Key, int> keys, {
+    required bool narrow,
+  }) {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: listMaxWidth),
-        // One header row, fixed at the top; the groups scroll under it.
+        // Each section has its own column header, under its heading.
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TaskTable.header(context, showAssignee: widget.showAssignee),
-                ],
-              ),
-            ),
             Expanded(
               child: LayoutBuilder(
                 // Fades out at the window's bottom while there's more below,
@@ -1151,7 +1336,9 @@ class _TaskListState extends State<_TaskList> {
                                   context,
                                   item,
                                   previous: k == 0 ? null : items[k - 1],
-                                  rowWidth: constraints.maxWidth - 48,
+                                  rowWidth: narrow
+                                      ? _scrollWidth - 48
+                                      : constraints.maxWidth - 48,
                                 ),
                               ),
                             );
@@ -1279,7 +1466,8 @@ class _TaskListState extends State<_TaskList> {
         border: Border(
           left: line,
           right: line,
-          top: line,
+          // The first's line is the column header's bottom border.
+          top: empty || item.row == 0 ? BorderSide.none : line,
           bottom: lastRow ? line : BorderSide.none,
         ),
       ),
@@ -1318,12 +1506,17 @@ class _TaskListState extends State<_TaskList> {
             : _slot(context, column, group, group[item.row!], rowWidth),
       ),
     );
-    if (empty) return box;
+    // The section's sideways scrollbar under its last row.
+    if (empty) return _sidewaysIn(column, box, scrollbar: true);
     // Open in the form: outlined in the accent, over the table's lines.
-    return OpenOutline(
-      openTask: widget.openTask,
-      taskId: group[item.row!].id,
-      child: box,
+    return _sidewaysIn(
+      column,
+      OpenOutline(
+        openTask: widget.openTask,
+        taskId: group[item.row!].id,
+        child: box,
+      ),
+      scrollbar: lastRow,
     );
   }
 
@@ -1361,7 +1554,9 @@ class _TaskListState extends State<_TaskList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _endTarget(previous),
+        // None above the first: it sits right under the page header, as
+        // the board's columns and the dashboard's first section do.
+        if (previous != null) _endTarget(previous),
         Draggable<TaskColumn>(
           data: column,
           feedback: Material(
@@ -1395,6 +1590,13 @@ class _TaskListState extends State<_TaskList> {
             child: FrostedHeader(padding: glassPadding, child: header()),
           ),
         ),
+        // The column names, over this section's rows (none while it's
+        // collapsed). They scroll sideways with the rows.
+        if (!_collapsed.contains((widget.projectId, column.id)))
+          _sidewaysIn(
+            column,
+            TaskTable.header(context, showAssignee: widget.showAssignee),
+          ),
       ],
     );
   }
@@ -1626,4 +1828,109 @@ class OpenOutline extends StatelessWidget {
       child: child,
     ),
   );
+}
+
+/// One section's sideways scroll in the list view, shared by its column
+/// header and rows (each a [_SidewaysPart] with its own scroll view): one
+/// scrolled moves the rest, and rows built later start where it is.
+class _SidewaysGroup {
+  double offset = 0;
+  final parts = <ScrollController>{};
+  bool _syncing = false;
+
+  void moved(ScrollController from, double to) {
+    if (_syncing) return;
+    offset = to;
+    _syncing = true;
+    for (final c in parts) {
+      if (c != from && c.hasClients && c.offset != to) c.jumpTo(to);
+    }
+    _syncing = false;
+  }
+}
+
+/// The space under a section's last row for its sideways scrollbar.
+const _sidewaysGutter = 16.0;
+
+/// [child] at [width], scrolled sideways with the rest of its [group];
+/// with [scrollbar] (a section's last row), the section's sideways
+/// scrollbar in a gutter underneath.
+class _SidewaysPart extends StatefulWidget {
+  const _SidewaysPart({
+    required this.group,
+    required this.width,
+    required this.scrollbar,
+    required this.child,
+  });
+  final _SidewaysGroup group;
+  final double width;
+  final bool scrollbar;
+  final Widget child;
+
+  @override
+  State<_SidewaysPart> createState() => _SidewaysPartState();
+}
+
+class _SidewaysPartState extends State<_SidewaysPart> {
+  late var _controller = _join(widget.group);
+
+  ScrollController _join(_SidewaysGroup group) {
+    final c = ScrollController(initialScrollOffset: group.offset);
+    group.parts.add(c);
+    return c;
+  }
+
+  @override
+  void didUpdateWidget(_SidewaysPart old) {
+    super.didUpdateWidget(old);
+    if (old.group != widget.group) {
+      old.group.parts.remove(_controller);
+      _controller.dispose();
+      _controller = _join(widget.group);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.group.parts.remove(_controller);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget view = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) {
+          if (n.depth == 0) widget.group.moved(_controller, n.metrics.pixels);
+          return false;
+        },
+        child: SingleChildScrollView(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          // No stretch past the ends: a SingleChildScrollView snaps back
+          // from one whenever it's laid out again, and the parts would
+          // fall out of step.
+          physics: const ClampingScrollPhysics(),
+          // With the scrollbar: a gutter under the rows for it, so it
+          // never covers them.
+          padding: widget.scrollbar
+              ? const EdgeInsets.only(bottom: _sidewaysGutter)
+              : null,
+          child: SizedBox(width: widget.width, child: widget.child),
+        ),
+      ),
+    );
+    if (widget.scrollbar) {
+      // The 8px bar centred in the gutter, as the right-hand bars are
+      // in their margins.
+      view = ScrollbarTheme(
+        data: ScrollbarTheme.of(context)
+            .copyWith(crossAxisMargin: (_sidewaysGutter - 8) / 2),
+        child: Scrollbar(controller: _controller, child: view),
+      );
+    }
+    return view;
+  }
 }
