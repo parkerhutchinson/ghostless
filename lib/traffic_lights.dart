@@ -60,7 +60,7 @@ enum _Light {
   final Color border;
 }
 
-const _diameter = 12.0;
+const _diameter = 16.0;
 
 class _LightButton extends StatelessWidget {
   const _LightButton({
@@ -107,7 +107,12 @@ class _GlyphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Drawn for a 12px light; scaled to the light's size.
     final c = size.center(Offset.zero);
+    canvas
+      ..translate(c.dx, c.dy)
+      ..scale(size.width / 12)
+      ..translate(-c.dx, -c.dy);
     final paint = Paint()
       ..color = Color.lerp(kind.fill, Colors.black, 0.6)!
       ..strokeWidth = 1.1

@@ -38,10 +38,13 @@ double pageHeaderBottom(BuildContext context) =>
 /// frost: it's the header on the background color, with a line along its
 /// bottom.
 class FrostedBar extends StatelessWidget {
-  const FrostedBar({super.key, required this.child});
+  const FrostedBar({super.key, required this.child, this.gap = _gap});
   final Widget child;
 
-  /// The gap below the header's row, above the page.
+  /// The gap below the header's row, above the page (halved in a narrow
+  /// window). A project's board, list and dashboard sit closer.
+  final double gap;
+
   static const _gap = 32.0;
 
   @override
@@ -50,7 +53,7 @@ class FrostedBar extends StatelessWidget {
     // How far up the glass fades out: all of it, from the top of the
     // window down through the gap, so it's soft.
     // Half the gap in a narrow window (under 700px).
-    final gap = MediaQuery.sizeOf(context).width < 700 ? _gap / 2 : _gap;
+    final gap = MediaQuery.sizeOf(context).width < 700 ? this.gap / 2 : this.gap;
     final fade = pageHeaderBottom(context) + gap;
     final row = SizedBox(
       height: pageHeaderHeight,

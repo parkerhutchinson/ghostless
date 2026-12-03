@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sync_engine/sync_engine.dart';
 
+import '../sync/offline_mode.dart';
 import 'arriving_file.dart';
 import 'file_storage.dart';
 
@@ -49,8 +50,21 @@ class FileSync {
   FileSync(
     this._store, {
     required this.files,
+    this.offline,
     FileStorage Function(StorageConfig)? connectTo,
-  }) : _connectTo = connectTo ?? SupabaseStorage.new;
+  }) : _connectTo = connectTo ?? SupabaseStorage.new {
+    offline?.addListener(_offlineChanged);
+  }
+
+  /// While it's on, nothing is sent or fetched (deletes wait); it
+  /// catches up once it's off.
+  final OfflineMode? offline;
+
+  bool get _isOffline => offline?.value ?? false;
+
+  void _offlineChanged() {
+    if (!_isOffline) unawaited(syncNow());
+  }
 
   /// The files every record refers to, now.
   final List<SyncedFile> Function() files;
@@ -90,6 +104,11 @@ class FileSync {
     if (this.config != config) _clearState();
     _store.put(_ui, _configKey, config.toJson());
     _storage = _connectTo(config);
+    // Connecting is going online (which syncs).
+    if (_isOffline) {
+      offline!.value = false;
+      return;
+    }
     await syncNow();
   }
 
@@ -115,7 +134,7 @@ class FileSync {
 
   /// One pass now (or right after the one running).
   Future<void> syncNow() async {
-    if (_storage == null) return;
+    if (_storage == null || _isOffline) return;
     if (_running) {
       _again = true;
       return;
@@ -218,6 +237,7 @@ class FileSync {
   }
 
   void dispose() {
+    offline?.removeListener(_offlineChanged);
     _debounce?.cancel();
     _timer?.cancel();
     for (final s in _subscriptions) {

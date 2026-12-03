@@ -462,6 +462,25 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
     _loaded[image.file] = (stream, listener);
   }
 
+  /// How far a swipe has gone sideways.
+  double _swipe = 0;
+
+  void _swipeStart(DragStartDetails _) => _swipe = 0;
+
+  void _swipeUpdate(DragUpdateDetails d) => _swipe += d.delta.dx;
+
+  /// Far enough (or fast enough): a swipe left shows the next picture,
+  /// right the previous one, as if pushing them along.
+  void _swipeEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (_swipe < -48 || v < -400) {
+      _step(1);
+    } else if (_swipe > 48 || v > 400) {
+      _step(-1);
+    }
+    _swipe = 0;
+  }
+
   Widget _button(String tooltip, IconData icon, VoidCallback onPressed) =>
       Tooltip(
         message: tooltip,
@@ -484,6 +503,7 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
 
   @override
   Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 700;
     final image = widget.images[_index];
     final file = widget.fileOf(image);
     return CallbackShortcuts(
@@ -502,11 +522,20 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.pop(context),
+                // Swiping (a drag, or two fingers on a trackpad) steps
+                // to the next or previous picture.
+                onHorizontalDragStart: _many ? _swipeStart : null,
+                onHorizontalDragUpdate: _many ? _swipeUpdate : null,
+                onHorizontalDragEnd: _many ? _swipeEnd : null,
               ),
             ),
             Positioned.fill(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(72, 64, 72, 40),
+                // Narrow (under 700px): nearly the window's full width,
+                // with Previous and Next underneath instead of beside it.
+                padding: narrow
+                    ? EdgeInsets.fromLTRB(16, 64, 16, _many ? 72 : 40)
+                    : const EdgeInsets.fromLTRB(72, 64, 72, 40),
                 // Stepping: the old picture slides out the way you went
                 // and the new one slides in behind it, like the Focus
                 // timer's task line but sideways and fading; cut off at
@@ -522,6 +551,9 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
                       child: GestureDetector(
                         // Clicking the picture itself keeps it open.
                         onTap: () {},
+                        onHorizontalDragStart: _many ? _swipeStart : null,
+                        onHorizontalDragUpdate: _many ? _swipeUpdate : null,
+                        onHorizontalDragEnd: _many ? _swipeEnd : null,
                         child: ClipRRect(
                           borderRadius: formRadius,
                           child: ArrivingFile(
@@ -599,7 +631,21 @@ class _AttachmentViewerState extends State<_AttachmentViewer> {
                 ],
               ),
             ),
-            if (_many) ...[
+            if (_many && narrow)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 24,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 8,
+                  children: [
+                    _button('Previous', Symbols.chevron_left, () => _step(-1)),
+                    _button('Next', Symbols.chevron_right, () => _step(1)),
+                  ],
+                ),
+              ),
+            if (_many && !narrow) ...[
               Positioned(
                 left: 16,
                 top: 0,

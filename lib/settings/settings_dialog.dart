@@ -121,7 +121,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               if (tabs.length > 1)
                 Padding(
                   // Room between the tabs and their content.
-                  padding: const EdgeInsets.only(bottom: 20, right: _margin),
+                  padding: const EdgeInsets.only(bottom: 10, right: _margin),
                   child: _switcher(tabs),
                 ),
               // The rest of the height; scrolls if a tab needs more.
@@ -136,9 +136,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       _Tab.theme => _theme(),
                       _Tab.data => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 32,
+                        spacing: 10,
                         children: [
                           // Each group in its own box.
+                          if (widget.sync!.offline case final offline?)
+                            // 20 below it (with the boxes' 10 apart).
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: OfflineModeSection(offline: offline),
+                            ),
                           _box(SyncSettingsSection(sync: widget.sync!)),
                           if (widget.files case final files?)
                             _box(
@@ -189,7 +195,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ToggleSegment(
           value: t,
           icon: switch (t) {
-            _Tab.theme => Symbols.palette,
+            _Tab.theme => Symbols.colors,
             _Tab.data => Symbols.database,
             _Tab.export => Symbols.download,
             _Tab.mcp => Symbols.terminal,

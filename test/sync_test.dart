@@ -3,6 +3,7 @@ import 'package:codename/profiles/profile.dart';
 import 'package:codename/projects/project.dart';
 import 'package:codename/sync/app_schema.dart';
 import 'package:codename/sync/compatibility.dart';
+import 'package:codename/sync/offline_mode.dart';
 import 'package:codename/sync/remote_config.dart';
 import 'package:codename/sync/sync_service.dart';
 import 'package:codename/comments/comment.dart';
@@ -274,6 +275,57 @@ void main() {
     service.start();
     expect(service.current, isNull, reason: 'disconnected stays so');
     await service.dispose();
+    await store.close();
+  });
+
+  test('offline mode stops syncing, is kept, and picks up again when '
+      'it’s off', () async {
+    final store = LocalStore.inMemory();
+    final remote = MemoryAdapter();
+    var built = 0;
+    SyncService make(OfflineMode offline) => SyncService(
+      store,
+      collections: const ['tasks'],
+      offline: offline,
+      buildAdapter: (_, _) {
+        built++;
+        return remote;
+      },
+    );
+    final offline = OfflineMode(store);
+    final service = make(offline);
+    const config = SanityConfig(projectId: 'p', dataset: 'd', token: 't');
+    await service.connect(config, await service.check(config));
+    expect(service.current, isNotNull);
+
+    offline.value = true;
+    await pumpEventQueue();
+    expect(service.current, isNull, reason: 'stopped');
+    expect(service.pausedConnection?.toJson(), config.toJson());
+
+    // Launched again: still offline, so it doesn't connect.
+    await service.dispose();
+    built = 0;
+    final again = OfflineMode(store);
+    expect(again.value, isTrue, reason: 'kept on this Mac');
+    final relaunched = make(again)..start();
+    expect(relaunched.current, isNull);
+    expect(built, 0, reason: 'nothing reached for the network');
+
+    // Off: syncs again, with what was done meanwhile.
+    store.put('tasks', 'meanwhile', {'title': 'Made offline'});
+    again.value = false;
+    expect(relaunched.current, isNotNull);
+    await relaunched.current!.controller.syncNow();
+    expect(remote.records('tasks')['meanwhile']?['title'], 'Made offline');
+
+    // Connecting while offline turns offline mode off.
+    again.value = true;
+    await pumpEventQueue();
+    await relaunched.connect(config, await relaunched.check(config));
+    expect(again.value, isFalse);
+    expect(relaunched.current, isNotNull);
+    await relaunched.dispose();
     await store.close();
   });
 

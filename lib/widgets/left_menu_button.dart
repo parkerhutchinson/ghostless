@@ -10,6 +10,31 @@ import '../app_theme.dart';
 /// [PopupMenuButton] instead picks a side from where the button is in the
 /// window (left half: opens right; right half: opens left), so menus on
 /// the board opened in different directions.
+/// Opens the app's own menu (fading in, outlined, no shadow, as every
+/// ⋯ menu) for the widget at [context]: its right edge and top at that
+/// widget's. Returns the picked value, or null when it's dismissed.
+Future<T?> showFadeMenu<T>(
+  BuildContext context, {
+  required List<PopupMenuEntry<T>> items,
+  BoxConstraints? constraints,
+}) {
+  final box = context.findRenderObject()! as RenderBox;
+  final navigator = Navigator.of(context);
+  final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
+  final rect = Rect.fromPoints(
+    box.localToGlobal(Offset.zero, ancestor: overlay),
+    box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+  );
+  return navigator.push(
+    _FadeMenuRoute<T>(
+      anchor: rect,
+      constraints: constraints,
+      items: items,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    ),
+  );
+}
+
 class LeftMenuButton<T> extends StatelessWidget {
   const LeftMenuButton({
     super.key,

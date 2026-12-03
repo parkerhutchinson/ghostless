@@ -19,6 +19,7 @@ import '../tasks/tasks_page.dart' show SubtaskList;
 import '../widgets/bottom_fade.dart';
 import '../widgets/fade_in_view.dart';
 import '../widgets/frosted_bar.dart';
+import '../widgets/sidebar_drawer.dart';
 import '../widgets/list_heading.dart';
 import '../widgets/pane_dialog.dart';
 import '../widgets/selected_text.dart';
@@ -132,81 +133,101 @@ class _FocusPageState extends State<FocusPage> {
         final byId = {for (final t in all) t.id: t};
         // Deleted since they were picked: left out.
         final picked = [for (final id in session.taskIds) ?byId[id]];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        return Stack(
           children: [
-            FrostedBar(
-              child: Row(
+            Positioned.fill(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Focus',
-                      style: TextStyle(
-                        fontSize: pageTitleSize(context),
-                        fontWeight: FontWeight.w700,
-                      ),
+                  FrostedBar(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Focus',
+                            style: TextStyle(
+                              fontSize: pageTitleSize(context),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _addTasks(all, session),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      foregroundColor: context.colors.text,
-                      // The background color, so it reads over an image.
-                      backgroundColor: context.colors.surface,
-                      side: BorderSide(color: context.colors.cardBorder),
+                  Expanded(
+                    child: FadeInView(
+                      // The timer (or its form) stays put at the top; only the
+                      // list under it scrolls, up beneath it.
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _centered(
+                            _SessionArea(
+                              timer: FocusTimerPanel(
+                                focus: widget.focus,
+                                tasks: widget.tasks,
+                                profileId: widget.profileId,
+                                projects: widget.projects,
+                              ),
+                              session: session,
+                              onStart: _start,
+                              onMinutes: _setMinutes,
+                              onNotify: (on) =>
+                                  _notify(_update((s) => s.withNotify(on))),
+                              onRepeat: (on) =>
+                                  _update((s) => s.withRepeat(on)),
+                            ),
+                          ),
+                          Expanded(
+                            // Clipped at the timer's bottom edge, so the rows
+                            // go under it, not over it.
+                            // The scroll view reaches into the page's right
+                            // margin and the list stops short by as much, so
+                            // its scrollbar sits in the margin, not over the
+                            // rows.
+                            child: _centered(
+                              reach: _scrollbarReach,
+                              ClipRect(
+                                child: BottomFadeScrollView(
+                                  padding: const EdgeInsets.only(
+                                    top: 24,
+                                    right: _scrollbarReach,
+                                    bottom: bottomFadeHeight,
+                                  ),
+                                  child: _taskList(
+                                    context,
+                                    session,
+                                    picked,
+                                    all,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    icon: const Icon(Symbols.add, size: 18),
-                    label: const Text('Add tasks'),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: FadeInView(
-                // The timer (or its form) stays put at the top; only the
-                // list under it scrolls, up beneath it.
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _centered(
-                      _SessionArea(
-                        timer: FocusTimerPanel(
-                          focus: widget.focus,
-                          tasks: widget.tasks,
-                          profileId: widget.profileId,
-                          projects: widget.projects,
-                        ),
-                        session: session,
-                        onStart: _start,
-                        onMinutes: _setMinutes,
-                        onNotify: (on) =>
-                            _notify(_update((s) => s.withNotify(on))),
-                        onRepeat: (on) => _update((s) => s.withRepeat(on)),
-                      ),
-                    ),
-                    Expanded(
-                      // Clipped at the timer's bottom edge, so the rows
-                      // go under it, not over it.
-                      // The scroll view reaches into the page's right
-                      // margin and the list stops short by as much, so
-                      // its scrollbar sits in the margin, not over the
-                      // rows.
-                      child: _centered(
-                        reach: _scrollbarReach,
-                        ClipRect(
-                          child: BottomFadeScrollView(
-                            padding: const EdgeInsets.only(
-                              top: 24,
-                              right: _scrollbarReach,
-                              bottom: bottomFadeHeight,
-                            ),
-                            child: _taskList(context, session, picked, all),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+            // Add tasks: a + at the bottom right, like a project's New
+            // task button.
+            Positioned(
+              right: 24,
+              bottom: 24,
+              // With the sidebar hidden, the size of the sidebar button
+              // at the bottom left (32), on the same line.
+              child: SizedBox.square(
+                dimension: sidebarCollapsed(context) ? 32 : 40,
+                child: FloatingActionButton.small(
+                  heroTag: null,
+                  tooltip: 'Add tasks',
+                  onPressed: () => _addTasks(all, session),
+                  child: Icon(
+                    Symbols.add,
+                    size: sidebarCollapsed(context) ? 20 : 24,
+                  ),
                 ),
               ),
             ),
@@ -1002,6 +1023,7 @@ class _AddTasksDialogState extends State<_AddTasksDialog> {
 
   /// How far down the window the box sits (as search's).
   static const _topFraction = 0.34;
+  static const _narrowTopFraction = 0.12;
 
   final _query = AppTextController();
   final _queryFocus = FocusNode();
@@ -1080,8 +1102,10 @@ class _AddTasksDialogState extends State<_AddTasksDialog> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final shown = _shown;
-    final window = MediaQuery.sizeOf(context).height;
-    final top = window * _topFraction;
+    final size = MediaQuery.sizeOf(context);
+    final window = size.height;
+    // Higher up in a narrow window (under 700px wide), like search.
+    final top = window * (size.width < 700 ? _narrowTopFraction : _topFraction);
     final muted = TextStyle(fontSize: 13, color: colors.mutedText);
     final overflows = shown.length * _rowHeight > _listMax;
     return Align(

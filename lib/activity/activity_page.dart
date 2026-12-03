@@ -200,6 +200,15 @@ class _ActivityPageState extends State<ActivityPage> {
                       // The background color, so it reads over an image.
                       backgroundColor: context.colors.surface,
                       side: BorderSide(color: context.colors.cardBorder),
+                      // Smaller text in a narrow window (under 700px).
+                      // (The theme's button text, so it animates between
+                      // sizes cleanly.)
+                      textStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(
+                            fontSize: MediaQuery.sizeOf(context).width < 700
+                                ? 12
+                                : null,
+                          ),
                     ),
                     icon: const Icon(Symbols.clear_all, size: 18),
                     label: const Text('Clear all'),
@@ -585,21 +594,21 @@ class _ActivityRowState extends State<_ActivityRow> {
                     alignment: Alignment.topCenter,
                     child: activity.kind.isReminder
                         ? SizedBox.square(
-                            dimension: 28,
+                            dimension: 22,
                             child: Icon(
                               activity.kind == ActivityKind.overdue
                                   ? Symbols.schedule
                                   : Symbols.event,
-                              size: 22,
+                              size: 18,
                             ),
                           )
                         : actor != null
                         ? ProfileAvatar(
                             profile: actor,
                             image: scope?.imageOf(actor),
-                            size: 28,
+                            size: 22,
                           )
-                        : Icon(Symbols.account_circle, size: 28, color: muted),
+                        : Icon(Symbols.account_circle, size: 22, color: muted),
                   ),
                   Expanded(
                     child: Column(

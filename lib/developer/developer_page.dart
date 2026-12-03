@@ -343,7 +343,7 @@ class _DeveloperPageState extends State<DeveloperPage>
       // What's changed lately, per synced table.
       const SizedBox(height: 16),
       ListHeading('Activity', count: s.activity.length, squareCount: true),
-      _list([
+      _list(columns: 4, [
         _row('Table', const [
           'Rows',
           'Last 24h',
@@ -413,7 +413,7 @@ class _DeveloperPageState extends State<DeveloperPage>
           ),
         ],
       ),
-      _list(top: false, [
+      _list(top: false, columns: 1, [
         _row('Held by (database user)', const ['Connections'], header: true),
         for (final u in connections.byUser) _row(u.user, [_n(u.count)]),
       ]),
@@ -518,9 +518,12 @@ class _DeveloperPageState extends State<DeveloperPage>
   /// Rows boxed together on the card shade, square, like the list view.
   /// Without [top], no top border: it sits right under tiles whose bottom
   /// border is already there.
-  Widget _list(List<Widget> rows, {bool top = true}) {
+  Widget _list(List<Widget> rows, {bool top = true, int columns = 2}) {
     final line = BorderSide(color: context.colors.cardBorder);
-    return DecoratedBox(
+    // The narrowest the table can be: room for a name, then its columns
+    // (and the row's padding and gaps).
+    final minWidth = 160 + columns * (_cellWidth + 12) + 24;
+    final table = DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.card,
         border: top
@@ -536,6 +539,13 @@ class _DeveloperPageState extends State<DeveloperPage>
           ],
         ],
       ),
+    );
+    // Narrower than that, it keeps that width and scrolls sideways, as the
+    // list view's sections do, its scrollbar in a gutter under it.
+    return LayoutBuilder(
+      builder: (context, box) => box.maxWidth >= minWidth
+          ? table
+          : _Sideways(width: minWidth, child: table),
     );
   }
 
@@ -638,5 +648,47 @@ class _CopyButtonState extends State<_CopyButton> {
     padding: EdgeInsets.zero,
     color: context.colors.mutedText,
     icon: Icon(_copied ? Symbols.check : Symbols.content_copy),
+  );
+}
+
+/// [child] at [width], scrolled sideways, with its scrollbar in a 16px
+/// gutter underneath (never over the rows).
+class _Sideways extends StatefulWidget {
+  const _Sideways({required this.width, required this.child});
+  final double width;
+  final Widget child;
+
+  @override
+  State<_Sideways> createState() => _SidewaysState();
+}
+
+class _SidewaysState extends State<_Sideways> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollbarTheme(
+    // The 8px bar centred in the gutter.
+    data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: 4),
+    child: Scrollbar(
+      controller: _scroll,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          // No stretch past the ends: a SingleChildScrollView snaps back
+          // from one whenever it's laid out again.
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 16),
+          child: SizedBox(width: widget.width, child: widget.child),
+        ),
+      ),
+    ),
   );
 }

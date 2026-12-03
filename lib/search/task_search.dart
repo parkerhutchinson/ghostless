@@ -37,10 +37,12 @@ List<String> searchWords(String query) => [
 ];
 
 /// Tasks matching [query] in [projects] (the ones the profile can see):
-/// every word must be in its title, one of its labels, or its assignee's
-/// name ([assigneeNames] by profile id); with [only], in that one alone. Best matches first: title
-/// matches (at the start, then at a word's start, then anywhere) before
-/// labels before people; open tasks before completed ones; then by
+/// every word must be in its title or the name of one of its (visible)
+/// projects, one of its labels, or its assignee's name ([assigneeNames]
+/// by profile id); with [only], in that one alone ([SearchField.title]
+/// covers titles and project names). Best matches first: title matches
+/// (at the start, then at a word's start, then anywhere) before project
+/// names before labels before people; open tasks before completed ones; then by
 /// title. At most [limit].
 List<SearchHit> searchTasks(
   String query,
@@ -75,6 +77,11 @@ List<SearchHit> searchTasks(
     if (project == null) continue;
 
     final title = task.title.toLowerCase();
+    // The names of the (visible) projects it's in: searched with titles.
+    final projectNames = [
+      for (final id in [task.originId, ...task.multiHomes])
+        ?byId[id]?.name.toLowerCase(),
+    ];
     final labels = [for (final l in task.tags) l.toLowerCase()];
     final person = assigneeNames[task.assigneeId]?.toLowerCase() ?? '';
     var score = 0;
@@ -92,12 +99,18 @@ List<SearchHit> searchTasks(
       } else if (inTitle && title.contains(w)) {
         s = 2;
         fields.add(SearchField.title);
+      } else if (inTitle && projectNames.any((n) => n.contains(w))) {
+        // In one of its projects' names: after its own title.
+        s = projectNames.any((n) => n.startsWith(w) || _atWordStart(n, w))
+            ? 3
+            : 4;
+        fields.add(SearchField.title);
       } else if (searches(SearchField.label) &&
           labels.any((l) => l.contains(w))) {
-        s = labels.any((l) => l.startsWith(w)) ? 3 : 4;
+        s = labels.any((l) => l.startsWith(w)) ? 5 : 6;
         fields.add(SearchField.label);
       } else if (searches(SearchField.assignee) && person.contains(w)) {
-        s = _atWordStart(person, w) || person.startsWith(w) ? 5 : 6;
+        s = _atWordStart(person, w) || person.startsWith(w) ? 7 : 8;
         fields.add(SearchField.assignee);
       } else {
         s = null;

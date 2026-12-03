@@ -7,6 +7,7 @@ import '../tasks/form_buttons.dart' show deleteButtonStyle;
 import '../tasks/due_date.dart' show formatTime;
 import 'app_schema.dart';
 import 'compatibility.dart';
+import 'offline_mode.dart';
 import 'remote_config.dart';
 import 'sync_service.dart';
 import '../widgets/sliding_toggle.dart';
@@ -20,10 +21,23 @@ class SyncSettingsSection extends StatelessWidget {
   final SyncService sync;
 
   @override
-  Widget build(BuildContext context) => Watched<SyncConnection?>(
+  Widget build(BuildContext context) => switch (sync.offline) {
+    // Offline mode on or off changes what it shows.
+    final offline? => ValueListenableBuilder(
+      valueListenable: offline,
+      builder: (context, _, _) => _connection(),
+    ),
+    null => _connection(),
+  };
+
+  Widget _connection() => Watched<SyncConnection?>(
     watch: sync.watch,
     current: () => sync.current,
     builder: (context, connection) {
+      // Offline mode: the database it'll sync with once that's off.
+      final paused = connection == null && (sync.offline?.value ?? false)
+          ? sync.pausedConnection
+          : null;
       final muted = TextStyle(fontSize: 13, color: context.colors.mutedText);
       Widget outlined(String label, VoidCallback onPressed) => OutlinedButton(
         onPressed: onPressed,
@@ -52,7 +66,9 @@ class SyncSettingsSection extends StatelessWidget {
                   color: context.colors.text,
                 ),
               ),
-              if (connection != null)
+              if (paused != null)
+                const Icon(Symbols.wifi_tethering_off, size: 18)
+              else if (connection != null)
                 StreamBuilder<SyncStatus>(
                   key: ObjectKey(connection),
                   stream: connection.controller.statusStream,
@@ -62,7 +78,9 @@ class SyncSettingsSection extends StatelessWidget {
                 ),
             ],
           ),
-          if (connection == null)
+          if (paused != null)
+            PausedStatus('${paused.kind.label} · ${paused.description}')
+          else if (connection == null)
             Text(
               'Local only: your data stays on this Mac. Connect a database '
               'to share projects and tasks with other Macs.',
@@ -70,7 +88,10 @@ class SyncSettingsSection extends StatelessWidget {
             )
           else
             _ConnectionStatus(connection: connection),
-          if (connection == null)
+          // Offline mode: nothing to do until it's off.
+          if (paused != null)
+            ...[]
+          else if (connection == null)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -82,12 +103,11 @@ class SyncSettingsSection extends StatelessWidget {
               ],
             )
           else
-            // Sync now at the left; Change and Disconnect at the right.
-            Row(
-              spacing: 8,
+            // Sync now at the left; Change and Disconnect at the right
+            // (wrapping under it when there isn't room).
+            DataButtons(
               children: [
                 outlined('Sync data now', connection.controller.syncNow),
-                const Spacer(),
                 outlined('Change', () => showConnectDialog(context, sync)),
                 // Red, like a delete button.
                 FilledButton(
@@ -104,6 +124,62 @@ class SyncSettingsSection extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+/// Settings › Data's Offline mode box (above Sync and Files): Off / On.
+class OfflineModeSection extends StatelessWidget {
+  const OfflineModeSection({super.key, required this.offline});
+  final OfflineMode offline;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: offline,
+    builder: (context, on, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        // The title, with the switch right beside it (the app's sliding
+        // toggle: no pill-shaped switches).
+        Row(
+          spacing: 12,
+          children: [
+            Text(
+              'Offline mode',
+              style: TextStyle(fontSize: 12, color: context.colors.text),
+            ),
+            SlidingToggle<bool>(
+              segments: const [
+                ToggleSegment(value: false, label: 'Off'),
+                ToggleSegment(value: true, label: 'On'),
+              ],
+              selected: on,
+              onChanged: (v) => offline.value = v,
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// A connection offline mode has paused: what it is, and that it's
+/// paused.
+class PausedStatus extends StatelessWidget {
+  const PausedStatus(this.name, {super.key});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 2,
+    children: [
+      Text(name, style: const TextStyle(fontSize: 13.5)),
+      Text(
+        'Paused: offline mode is on.',
+        style: TextStyle(fontSize: 12.5, color: context.colors.mutedText),
+      ),
+    ],
   );
 }
 
@@ -176,13 +252,46 @@ class _ConnectionStatus extends StatelessWidget {
 /// How syncing is going, as an icon (right of the Sync title).
 IconData _phaseIcon(SyncPhase phase) => switch (phase) {
   SyncPhase.syncing => Symbols.sync,
-  SyncPhase.offline => Symbols.cloud_off,
-  SyncPhase.idle => Symbols.cloud_done,
+  SyncPhase.offline => Symbols.wifi_tethering_off,
+  SyncPhase.idle => Symbols.wifi_tethering,
 };
 
 /// The width of every button in Settings › Data's Sync and Files boxes,
 /// so they line up (wide enough for the longest, "Sync files now").
 const dataButtonWidth = 150.0;
+
+/// Settings › Data's buttons: the first at the left and the rest at the
+/// right, in one row; with no room for that (a narrow window), they
+/// wrap onto as many rows as they need instead of overflowing.
+class DataButtons extends StatelessWidget {
+  const DataButtons({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // A very narrow window (under 600px): one to a line, each the box's
+      // full width.
+      if (MediaQuery.sizeOf(context).width < 600) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: children,
+        );
+      }
+      final oneRow =
+          box.maxWidth >=
+          children.length * dataButtonWidth + (children.length - 1) * 8;
+      if (!oneRow) {
+        return Wrap(spacing: 8, runSpacing: 8, children: children);
+      }
+      return Row(
+        spacing: 8,
+        children: [children.first, const Spacer(), ...children.skip(1)],
+      );
+    },
+  );
+}
 
 /// Picks a database and checks it before connecting.
 Future<void> showConnectDialog(BuildContext context, SyncService sync) =>

@@ -169,6 +169,9 @@ class _ExportSectionState extends State<ExportSection> {
             // there's nothing for it to do).
             if (_projects.length > 1)
               TextButton(
+                style: TextButton.styleFrom(
+                  side: BorderSide(color: context.colors.formBorder),
+                ),
                 onPressed: shown.isEmpty
                     ? null
                     : () => setState(() {

@@ -5,7 +5,8 @@ import '../app_theme.dart';
 import '../tasks/form_buttons.dart' show deleteButtonStyle;
 import '../sync/remote_config.dart';
 import '../sync/sync_service.dart';
-import '../sync/sync_settings.dart' show dataButtonWidth;
+import '../sync/sync_settings.dart'
+    show DataButtons, PausedStatus, dataButtonWidth;
 import '../tasks/due_date.dart' show formatTime;
 import '../widgets/selected_text.dart';
 import 'file_storage.dart';
@@ -23,10 +24,14 @@ class FileStorageSection extends StatelessWidget {
   final SyncService? sync;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: files.status,
-    builder: (context, status, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    // Offline mode on or off changes what it shows.
+    listenable: Listenable.merge([files.status, ?files.offline]),
+    builder: (context, _) {
+      final status = files.status.value;
       final config = files.config;
+      // Offline mode: storage it'll sync with once that's off.
+      final paused = (files.offline?.value ?? false) ? config : null;
       final muted = TextStyle(fontSize: 13, color: context.colors.mutedText);
       Widget outlined(String label, VoidCallback onPressed) => OutlinedButton(
         onPressed: onPressed,
@@ -51,15 +56,19 @@ class FileStorageSection extends StatelessWidget {
                 'Files',
                 style: TextStyle(fontSize: 12, color: context.colors.text),
               ),
-              if (config != null)
+              if (paused != null)
+                const Icon(Symbols.wifi_tethering_off, size: 18)
+              else if (config != null)
                 Icon(switch (status.phase) {
                   FileSyncPhase.syncing => Symbols.sync,
-                  FileSyncPhase.offline => Symbols.cloud_off,
-                  FileSyncPhase.idle => Symbols.cloud_done,
+                  FileSyncPhase.offline => Symbols.wifi_tethering_off,
+                  FileSyncPhase.idle => Symbols.wifi_tethering,
                 }, size: 18),
             ],
           ),
-          if (config == null)
+          if (paused != null)
+            PausedStatus('Supabase Storage · ${paused.description}')
+          else if (config == null)
             Text(
               'Images, attachments and photos stay on this Mac. Connect '
               'Supabase Storage to share them with other Macs (the '
@@ -68,7 +77,10 @@ class FileStorageSection extends StatelessWidget {
             )
           else
             _Status(config: config, status: status),
-          if (config == null)
+          // Offline mode: nothing to do until it's off.
+          if (paused != null)
+            ...[]
+          else if (config == null)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -80,12 +92,11 @@ class FileStorageSection extends StatelessWidget {
               ],
             )
           else
-            // Sync now at the left; Change and Disconnect at the right.
-            Row(
-              spacing: 8,
+            // Sync now at the left; Change and Disconnect at the right
+            // (wrapping under it when there isn't room).
+            DataButtons(
               children: [
                 outlined('Sync files now', files.syncNow),
-                const Spacer(),
                 outlined('Change', () => _showConnect(context, files, sync)),
                 // Red, like a delete button.
                 FilledButton(

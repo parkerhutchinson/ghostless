@@ -4,6 +4,7 @@ import 'package:sync_engine/sync_engine.dart';
 
 import 'app_schema.dart';
 import 'compatibility.dart';
+import 'offline_mode.dart';
 import 'remote_config.dart';
 
 /// A live connection: where to, and the controller syncing with it.
@@ -21,8 +22,25 @@ class SyncService {
   SyncService(
     this._store, {
     this.collections = const [],
+    this.offline,
     SyncAdapter Function(RemoteConfig, Set<String> softDeletes)? buildAdapter,
-  }) : _build = buildAdapter ?? ((c, soft) => c.build(softDeletes: soft));
+  }) : _build = buildAdapter ?? ((c, soft) => c.build(softDeletes: soft)) {
+    offline?.addListener(_offlineChanged);
+  }
+
+  /// While it's on, no connection: syncing stops (no retrying either),
+  /// and picks up again once it's off.
+  final OfflineMode? offline;
+
+  bool get _isOffline => offline?.value ?? false;
+
+  void _offlineChanged() {
+    if (_isOffline) {
+      unawaited(_stop());
+    } else {
+      start();
+    }
+  }
 
   /// Makes the adapter for a connection (tests swap in their own).
   final SyncAdapter Function(RemoteConfig, Set<String>) _build;
@@ -51,8 +69,15 @@ class SyncService {
     _store.get(_ui, _key)?['config'] as Map<String, Object?>?,
   );
 
-  /// Reconnects to the database saved last time, if any.
+  /// The database it syncs with when it's not in offline mode: the
+  /// saved one, if it was connected (null when local-only).
+  RemoteConfig? get pausedConnection =>
+      _store.get(_ui, _key)?['connected'] == true ? saved : null;
+
+  /// Reconnects to the database saved last time, if any (not in offline
+  /// mode).
   void start() {
+    if (_isOffline || _current != null) return;
     final record = _store.get(_ui, _key);
     final config = RemoteConfig.fromJson(
       record?['config'] as Map<String, Object?>?,
@@ -82,7 +107,12 @@ class SyncService {
       'connected': true,
       'softDeletes': report.softDeletes.toList(),
     });
-    _start(config, report.softDeletes);
+    // Connecting is going online: turning offline mode off starts it.
+    if (_isOffline) {
+      offline!.value = false;
+    } else {
+      _start(config, report.softDeletes);
+    }
   }
 
   /// Stops syncing. Everything stays on this Mac; the settings are kept to
@@ -139,6 +169,7 @@ class SyncService {
   }
 
   Future<void> dispose() async {
+    offline?.removeListener(_offlineChanged);
     await _stop();
     await _changes.close();
   }

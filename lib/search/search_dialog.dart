@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_theme.dart';
+import '../widgets/left_menu_button.dart' show showFadeMenu;
 import '../profiles/profiles_scope.dart';
 import '../projects/project.dart';
 import '../projects/project_logo.dart';
@@ -292,49 +293,60 @@ class _SearchDialogState extends State<_SearchDialog> {
     final (label, icon) = _fields[_field]!;
     final style = TextStyle(fontSize: 12.5, color: context.colors.text);
     final scheme = Theme.of(context).colorScheme;
-    return NoRipple(
-      child: PopupMenuButton<SearchField>(
-        tooltip: 'Search in',
-        initialValue: _field,
-        position: PopupMenuPosition.under,
-        color: context.colors.surface,
-        onSelected: (f) {
-          _field = f;
-          _search();
-          _queryFocus.requestFocus();
-        },
-        // Back to typing either way (opening the menu took the focus).
-        onCanceled: _queryFocus.requestFocus,
-        itemBuilder: (_) => [
+    // The app's own menu, like every ⋯ menu (fades in, outlined).
+    Future<void> open(BuildContext context) async {
+      final picked = await showFadeMenu<SearchField>(
+        context,
+        items: [
           for (final MapEntry(key: f, value: (text, icon)) in _fields.entries)
             PopupMenuItem(
               value: f,
-              height: 34,
+              height: 36,
               child: Row(
-                spacing: 8,
+                spacing: 10,
                 children: [
-                  Icon(icon, size: 16, color: context.colors.text),
+                  Icon(icon, size: 18, color: context.colors.text),
                   Text(text, style: style),
                 ],
               ),
             ),
         ],
-        // The current choice as an accent button: the accent fill, dark
-        // text (colorScheme.onPrimary).
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
-          decoration: BoxDecoration(
-            color: scheme.primary,
-            borderRadius: formRadius,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 5,
-            children: [
-              Icon(icon, size: 15, color: scheme.onPrimary),
-              Text(label, style: style.copyWith(color: scheme.onPrimary)),
-              Icon(Symbols.expand_more, size: 16, color: scheme.onPrimary),
-            ],
+      );
+      if (!mounted) return;
+      if (picked != null) {
+        _field = picked;
+        _search();
+      }
+      // Back to typing either way (opening the menu took the focus).
+      _queryFocus.requestFocus();
+    }
+
+    return Tooltip(
+      message: 'Search in',
+      child: Builder(
+        // Its own context, so the menu is placed against the button.
+        builder: (context) => NoRipple(
+          child: InkWell(
+            onTap: () => open(context),
+            customBorder: formShape,
+            // The current choice as an accent button: the accent fill,
+            // dark text (colorScheme.onPrimary).
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: formRadius,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  Icon(icon, size: 15, color: scheme.onPrimary),
+                  Text(label, style: style.copyWith(color: scheme.onPrimary)),
+                  Icon(Symbols.expand_more, size: 16, color: scheme.onPrimary),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -358,7 +370,7 @@ class _SearchDialogState extends State<_SearchDialog> {
               border: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(vertical: 24),
               hintText: switch (_field) {
-                SearchField.title => 'Search task titles',
+                SearchField.title => 'Search task titles and projects',
                 SearchField.label => 'Search labels',
                 SearchField.assignee => 'Search by person',
                 SearchField.date => 'Due date: today, next week, Nov 20…',

@@ -95,6 +95,32 @@ void main() {
     expect(only('sam', SearchField.title), isEmpty);
   });
 
+  test('project names count as titles, after the titles themselves', () {
+    // Every visible task in Work (the shared one opens there too): open
+    // ones by title, then the completed one.
+    expect(ids('work'), ['3', '2', '7', '1', '4']);
+    expect(ids('work bug'), ['3']);
+    final titleOnly = [
+      for (final h in searchTasks(
+        'mine',
+        tasks,
+        visible,
+        only: SearchField.title,
+      ))
+        h.task.id,
+    ];
+    expect(titleOnly, ['6']);
+    // A title match comes before a project-name one.
+    final both = [
+      task('a', 'Tidy the workshop'),
+      task('b', 'Grocery list', project: 'm', also: ['w']),
+    ];
+    expect(
+      [for (final h in searchTasks('work', both, visible)) h.task.id],
+      ['a', 'b'],
+    );
+  });
+
   test('nothing for an empty query', () {
     expect(ids('   '), isEmpty);
   });

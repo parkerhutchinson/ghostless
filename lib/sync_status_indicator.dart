@@ -6,8 +6,9 @@ import 'app_theme.dart';
 import 'sync/sync_service.dart';
 import 'widgets/watched.dart';
 
-/// Small icon next to Settings (at the bottom of the sidebar) showing
-/// whether local data has reached the server; hover it for the details.
+/// Small icon next to Settings (at the bottom of the sidebar) while
+/// local data hasn't reached the server (offline, syncing, waiting);
+/// nothing once it's synced. Hover it for the details.
 class SyncStatusIndicator extends StatelessWidget {
   const SyncStatusIndicator({super.key, required this.sync});
 
@@ -19,7 +20,11 @@ class SyncStatusIndicator extends StatelessWidget {
     watch: sync.watch,
     current: () => sync.current,
     builder: (context, connection) => switch (connection) {
-      null => const _Status(Symbols.cloud_off, 'Local only'),
+      null when sync.offline?.value ?? false => const _Status(
+        Symbols.wifi_tethering_off,
+        'Offline mode',
+      ),
+      null => const _Status(Symbols.wifi_tethering_off, 'Local only'),
       final c => _connected(c.controller, c.config.kind.label),
     },
   );
@@ -39,14 +44,13 @@ class SyncStatusIndicator extends StatelessWidget {
             'Syncing with $name…$pending',
           ),
           SyncPhase.offline => _Status(
-            Symbols.cloud_off,
+            Symbols.wifi_tethering_off,
             'Can’t reach $name$pending\n'
             '${retrying(s.retryIn)}\n${s.lastError}',
           ),
-          SyncPhase.idle => _Status(
-            pending.isEmpty ? Symbols.cloud_done : Symbols.cloud_upload,
-            pending.isEmpty ? 'Synced with $name' : 'Waiting$pending',
-          ),
+          // Synced: nothing to show.
+          SyncPhase.idle when pending.isEmpty => const SizedBox.shrink(),
+          SyncPhase.idle => _Status(Symbols.cloud_upload, 'Waiting$pending'),
         };
       },
     );

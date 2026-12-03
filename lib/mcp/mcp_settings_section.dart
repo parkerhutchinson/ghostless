@@ -111,13 +111,10 @@ class _McpSettingsSectionState extends State<McpSettingsSection> {
               _showToken ? _mcp.token : '•' * 24,
               copy: () => _copy('token', _mcp.token),
               copied: _copied == 'token',
-              extra: IconButton(
+              extra: _fieldButton(
                 tooltip: _showToken ? 'Hide' : 'Show',
-                iconSize: 16,
                 onPressed: () => setState(() => _showToken = !_showToken),
-                icon: Icon(
-                  _showToken ? Symbols.visibility_off : Symbols.visibility,
-                ),
+                icon: _showToken ? Symbols.visibility_off : Symbols.visibility,
               ),
             ),
             Wrap(
@@ -170,6 +167,24 @@ class _McpSettingsSectionState extends State<McpSettingsSection> {
     );
   }
 
+  /// A field's icon button: tight around its icon (26 square, like a
+  /// heading's buttons), not Material's 40.
+  Widget _fieldButton({
+    required String tooltip,
+    required VoidCallback onPressed,
+    required IconData icon,
+  }) => IconButton(
+    tooltip: tooltip,
+    iconSize: 16,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+    style: IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    onPressed: onPressed,
+    icon: Icon(icon),
+  );
+
   /// A labelled read-only value with a Copy button.
   Widget _field(
     BuildContext context,
@@ -185,7 +200,9 @@ class _McpSettingsSectionState extends State<McpSettingsSection> {
       Text(label, style: TextStyle(fontSize: 12, color: context.colors.text)),
       Container(
         height: 36,
-        padding: const EdgeInsets.only(left: 10, right: 2),
+        // As far in from the right as the buttons are from the top and
+        // bottom (36 less the border, less 26, halved).
+        padding: const EdgeInsets.only(left: 10, right: 4),
         decoration: BoxDecoration(
           borderRadius: formRadius,
           border: Border.all(color: context.colors.formBorder),
@@ -204,11 +221,10 @@ class _McpSettingsSectionState extends State<McpSettingsSection> {
               ),
             ),
             ?extra,
-            IconButton(
+            _fieldButton(
               tooltip: copied ? 'Copied' : 'Copy',
-              iconSize: 16,
               onPressed: copy,
-              icon: Icon(copied ? Symbols.check : Symbols.content_copy),
+              icon: copied ? Symbols.check : Symbols.content_copy,
             ),
           ],
         ),

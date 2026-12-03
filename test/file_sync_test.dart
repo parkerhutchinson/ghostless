@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:codename/files/arriving_file.dart';
 import 'package:codename/files/file_storage.dart';
 import 'package:codename/files/file_sync.dart';
+import 'package:codename/sync/offline_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -69,6 +70,26 @@ void main() {
     sync.dispose();
     await store.close();
     dir.deleteSync(recursive: true);
+  });
+
+  test('offline mode sends nothing, then catches up when it’s off', () async {
+    final offline = OfflineMode(store);
+    final paused = FileSync(
+      store,
+      files: () => wanted,
+      offline: offline,
+      connectTo: (_) => storage,
+    )..start(const []);
+    offline.value = true;
+    local('b.jpg').writeAsBytesSync([4]);
+    wanted = [(path: 'tasks/b.jpg', file: local('b.jpg'))];
+    await paused.syncNow();
+    expect(storage.uploads, isEmpty);
+
+    offline.value = false;
+    await pumpEventQueue();
+    expect(storage.uploads, ['tasks/b.jpg']);
+    paused.dispose();
   });
 
   test("sends this Mac's files once", () async {

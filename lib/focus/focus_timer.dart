@@ -344,7 +344,8 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
         // How many are done, beside the button: it stays put (only the
         // number changes) while the line slides. Both stay once all are
         // done, the button switched off; with no tasks, neither shows.
-        if (work.picked.isNotEmpty)
+        // Not in a narrow window (under 700px): room for the title.
+        if (work.picked.isNotEmpty && !_narrow(context))
           Text(
             '$done of ${work.picked.length} done',
             style: TextStyle(fontSize: 12, color: colors.mutedText),
@@ -367,6 +368,11 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
       ],
     );
   }
+
+  /// A narrow window (under 700px): the task line drops its project and
+  /// the done count.
+  static bool _narrow(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 700;
 
   /// One task's line under the bar (see [_task]).
   Widget _taskLine(
@@ -412,18 +418,20 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                           ),
                         ),
                       ),
-                      if (widget.projects
-                              .where((p) => p.id == current.originId)
-                              .firstOrNull
-                          case final p?)
-                        Flexible(
-                          child: Text(
-                            '   ${p.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: muted,
+                      // Not in a narrow window: room for the title.
+                      if (!_narrow(context))
+                        if (widget.projects
+                                .where((p) => p.id == current.originId)
+                                .firstOrNull
+                            case final p?)
+                          Flexible(
+                            child: Text(
+                              '   ${p.name}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
                           ),
-                        ),
                     ],
                   ),
           ),

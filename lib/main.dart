@@ -107,6 +107,7 @@ Future<void> main() async {
   // resources.
   files = FileSync(
     data.store,
+    offline: data.offline,
     files: () => [
       for (final t in tasks.current())
         for (final name in t.files)
@@ -355,13 +356,9 @@ class MainApp extends StatelessWidget {
               child: Stack(
                 children: [
                   DragToMoveArea(child: const SizedBox.expand()),
-                  // Roughly where macOS puts the native buttons.
-                  const Positioned(
-                    left: 14,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(child: TrafficLights()),
-                  ),
+                  // As the latest macOS puts them: as far from the top
+                  // as from the left.
+                  const Positioned(left: 9, top: 9, child: TrafficLights()),
                 ],
               ),
             ),

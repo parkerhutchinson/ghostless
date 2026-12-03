@@ -981,6 +981,8 @@ class _Header extends StatelessWidget {
     // On frosted glass across the pane, so the title reads over a
     // background image.
     return FrostedBar(
+      // Closer than other pages' headers (32).
+      gap: 25,
       child: Row(
         spacing: 12,
         children: [
