@@ -142,6 +142,13 @@ class _ActivityPageState extends State<ActivityPage> {
   // Notifications, not work: dismissing one (or all) needs no undo.
   void _dismiss(Activity a) => widget.activity.dismiss(a.id);
 
+  /// Swiped away (narrow window): it leaves the list in this frame, as a
+  /// swiped row must, and is written as dismissed after it.
+  void _swipedAway(Activity a) {
+    setState(() => _hidden.add(a.id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _dismiss(a));
+  }
+
   /// Clears every day shown: they all close at once.
   void _clearAll(List<Activity> items) {
     final now = DateTime.now();
@@ -282,6 +289,7 @@ class _ActivityPageState extends State<ActivityPage> {
                     null => null,
                   },
                   onDismiss: () => _dismiss(a),
+                  onSwipedAway: () => _swipedAway(a),
                   last: j == dayItems.length - 1,
                 ),
             ],
@@ -465,6 +473,7 @@ class _ActivityRow extends StatefulWidget {
     required this.projects,
     required this.onOpen,
     required this.onDismiss,
+    required this.onSwipedAway,
     required this.last,
   });
 
@@ -483,6 +492,9 @@ class _ActivityRow extends StatefulWidget {
 
   /// The ✕: hides it.
   final VoidCallback onDismiss;
+
+  /// Swiped off to the left (in a narrow window, where there's no ✕).
+  final VoidCallback onSwipedAway;
 
   @override
   State<_ActivityRow> createState() => _ActivityRowState();
@@ -553,12 +565,15 @@ class _ActivityRowState extends State<_ActivityRow> {
     final text = context.colors.text;
     final muted = context.colors.mutedText;
     final when = activity.createdAt.toLocal();
+    // A narrow window (700px or less): swiped away instead of a ✕, so
+    // the time has its room.
+    final swipe = MediaQuery.sizeOf(context).width <= 700;
 
     // Like the list view's rows: square, on the card shade, a day's rows
     // boxed together (the sides, a line above each, the bottom under the
     // last); the hover fills the row edge to edge.
     final line = BorderSide(color: context.colors.cardBorder);
-    return DecoratedBox(
+    final row = DecoratedBox(
       // On top, so the hover fill doesn't cover it.
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -683,42 +698,43 @@ class _ActivityRowState extends State<_ActivityRow> {
                       ),
                       // Dismiss (above the row's tap: it doesn't open it),
                       // only while hovered; its room kept so nothing
-                      // shifts.
-                      // A little in from the row's right edge.
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: Visibility(
-                          visible: _hover,
-                          maintainSize: true,
-                          maintainAnimation: true,
-                          maintainState: true,
-                          // Like a project's edit button in the sidebar: a
-                          // box the time's size, filled.
-                          child: IconButton(
-                            onPressed: onDismiss,
-                            iconSize: 14,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: sidebarBoxSize,
-                              height: sidebarBoxSize,
+                      // shifts. A little in from the row's right edge.
+                      // None when rows are swiped away.
+                      if (!swipe)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Visibility(
+                            visible: _hover,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            // Like a project's edit button in the sidebar: a
+                            // box the time's size, filled.
+                            child: IconButton(
+                              onPressed: onDismiss,
+                              iconSize: 14,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: sidebarBoxSize,
+                                height: sidebarBoxSize,
+                              ),
+                              style: context.colors.menuButtonStyle.copyWith(
+                                minimumSize: const WidgetStatePropertyAll(
+                                  Size.square(sidebarBoxSize),
+                                ),
+                                fixedSize: const WidgetStatePropertyAll(
+                                  Size.square(sidebarBoxSize),
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                // Square, like the rest of the page.
+                                shape: const WidgetStatePropertyAll(
+                                  RoundedRectangleBorder(),
+                                ),
+                              ),
+                              icon: const Icon(Symbols.close),
                             ),
-                            style: context.colors.menuButtonStyle.copyWith(
-                              minimumSize: const WidgetStatePropertyAll(
-                                Size.square(sidebarBoxSize),
-                              ),
-                              fixedSize: const WidgetStatePropertyAll(
-                                Size.square(sidebarBoxSize),
-                              ),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              // Square, like the rest of the page.
-                              shape: const WidgetStatePropertyAll(
-                                RoundedRectangleBorder(),
-                              ),
-                            ),
-                            icon: const Icon(Symbols.close),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ],
@@ -727,6 +743,26 @@ class _ActivityRowState extends State<_ActivityRow> {
           ),
         ),
       ),
+    );
+    if (!swipe) return row;
+    // Swiped left, it's dismissed: the accent shows behind it as it goes,
+    // with a ✕ at the right.
+    final accent = Theme.of(context).colorScheme;
+    return Dismissible(
+      key: ValueKey(activity.id),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => widget.onSwipedAway(),
+      background: ColoredBox(
+        color: accent.primary,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Icon(Symbols.close, size: 18, color: accent.onPrimary),
+          ),
+        ),
+      ),
+      child: row,
     );
   }
 }

@@ -209,12 +209,24 @@ class ProjectSidebar extends StatelessWidget {
                 ),
                 const Spacer(),
                 ?syncStatus,
-                // Just the icon, at the right edge.
-                IconButton(
-                  tooltip: 'Settings',
-                  iconSize: 17,
-                  onPressed: onOpenSettings,
-                  icon: Icon(Symbols.tune),
+                // Just the icon, at the right edge: as far in as it was
+                // with Material's padding (8, now 4 in the button and 4
+                // here).
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: IconButton(
+                    tooltip: 'Settings',
+                    iconSize: 17,
+                    // Tight around the icon (4 each side, as the avatar
+                    // has), not Material's 40.
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: onOpenSettings,
+                    icon: Icon(Symbols.tune),
+                  ),
                 ),
               ],
             ),

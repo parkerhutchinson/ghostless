@@ -25,6 +25,7 @@ import '../widgets/list_heading.dart';
 import 'project.dart';
 import 'project_logo.dart';
 import 'project_stats.dart';
+import '../widgets/stable_digits.dart';
 
 /// Space around the dashboard: the list view's side padding.
 const _pagePadding = 24.0;
@@ -44,8 +45,8 @@ const _minAssignedTile = 180.0;
 /// dashboard's half-width column.
 const _maxPerRow = 3;
 
-/// The dashboard's width at most, centered in the pane: the list view's
-/// ([listMaxWidth], which includes the side padding).
+/// The dashboard's width at most, centered in the pane (1250 with the
+/// side padding).
 const _maxWidth = 1250.0 - _pagePadding * 2;
 
 /// How the big numbers count up (and the total's bar fills): over the
@@ -620,7 +621,7 @@ class BigNumber extends StatelessWidget {
         label,
         style: TextStyle(fontSize: 12, color: context.colors.mutedText),
       ),
-      Text(
+      StableDigits(
         format?.call(value) ?? '$value',
         style: TextStyle(
           fontSize: 64,
@@ -1068,7 +1069,7 @@ class _RingTile extends StatelessWidget {
                           open: colors.divider,
                         ),
                         child: Center(
-                          child: Text(
+                          child: StableDigits(
                             empty ? '–' : '${(fraction * 100).round()}%',
                             style: TextStyle(
                               fontSize: 24,

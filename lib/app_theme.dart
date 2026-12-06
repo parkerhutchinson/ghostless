@@ -197,9 +197,17 @@ extension AppColorsContext on BuildContext {
       Theme.of(this).extension<AppColors>() ?? AppColors.from(surfaceColor);
 }
 
-/// The app's font, Inter, bundled in `assets/fonts/` (see pubspec.yaml)
-/// so it works offline. Set once on the theme; never per widget.
-const appFontFamily = 'Inter';
+/// The app's font, bundled in `assets/fonts/` (see pubspec.yaml) so it
+/// works offline. Set once on the theme; never per widget. One family
+/// mixing two typefaces by weight: Inter up to Medium (500), Brenden for
+/// SemiBold (600) and heavier, so headings and anything bold are Brenden
+/// by themselves.
+const appFontFamily = 'App';
+
+/// Brenden at every weight, for large text that isn't bold (18px and up:
+/// empty-state headings) and Material's display,
+/// headline and large title styles (dialog titles).
+const displayFontFamily = 'Brenden';
 
 /// The app's theme: [accent] for highlights, and surfaces and borders from
 /// [base] (see [AppColors]). Button, chip, input and toggle shapes come from
@@ -255,15 +263,18 @@ ThemeData buildAppTheme({
   // defaults make titles, buttons and menu items medium or bold. Only
   // headings set a heavier weight themselves.
   TextStyle? light(TextStyle? s) => s?.copyWith(fontWeight: FontWeight.w400);
+  // Large styles are Brenden at any weight.
+  TextStyle? display(TextStyle? s) =>
+      light(s)?.copyWith(fontFamily: displayFontFamily);
   final t = theme.textTheme;
   final textTheme = t.copyWith(
-    displayLarge: light(t.displayLarge),
-    displayMedium: light(t.displayMedium),
-    displaySmall: light(t.displaySmall),
-    headlineLarge: light(t.headlineLarge),
-    headlineMedium: light(t.headlineMedium),
-    headlineSmall: light(t.headlineSmall),
-    titleLarge: light(t.titleLarge),
+    displayLarge: display(t.displayLarge),
+    displayMedium: display(t.displayMedium),
+    displaySmall: display(t.displaySmall),
+    headlineLarge: display(t.headlineLarge),
+    headlineMedium: display(t.headlineMedium),
+    headlineSmall: display(t.headlineSmall),
+    titleLarge: display(t.titleLarge),
     titleMedium: light(t.titleMedium),
     titleSmall: light(t.titleSmall),
     bodyLarge: light(t.bodyLarge),

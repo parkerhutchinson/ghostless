@@ -886,6 +886,7 @@ class _TaskEditorState extends State<TaskEditor> {
                                 style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w400,
+                                  letterSpacing: -0.4,
                                 ),
                                 decoration: InputDecoration(
                                   // No inner padding, so the gap above the title is
@@ -896,6 +897,7 @@ class _TaskEditorState extends State<TaskEditor> {
                                   hintStyle: TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w400,
+                                    letterSpacing: -0.4,
                                     color: context.colors.placeholder,
                                   ),
                                   border: InputBorder.none,

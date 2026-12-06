@@ -645,7 +645,11 @@ class _NoProjects extends StatelessWidget {
           Icon(Symbols.folder, size: 40),
           const Text(
             'Tasks live in projects',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400),
+            style: TextStyle(
+              fontFamily: displayFontFamily,
+              fontSize: 18,
+              fontWeight: FontWeight.w400,
+            ),
           ),
           Text(
             'Create a project to start adding tasks.',

@@ -9,6 +9,7 @@ import '../profiles/profiles_scope.dart';
 import '../projects/project.dart';
 import '../projects/project_logo.dart';
 import '../app_theme.dart';
+import '../widgets/expand_reveal.dart';
 import 'due_date.dart';
 import 'form_buttons.dart' show formChipFontSize;
 import 'label_colors.dart';
@@ -51,8 +52,8 @@ class TaskCard extends StatefulWidget {
   /// task is its owner's.
   final bool showAssignee;
 
-  /// Its subtasks are shown. They start collapsed: a toggle after the
-  /// title (like the list view's) shows them.
+  /// Its subtasks are shown. They start collapsed: the Subtasks button
+  /// across the card's bottom shows them, under it.
   final bool subtasksExpanded;
   final VoidCallback? onToggleSubtasks;
 
@@ -143,13 +144,30 @@ class _TaskCardState extends State<TaskCard> {
                 task: task,
                 completed: widget.completed,
                 onToggleCompleted: widget.onToggleCompleted,
-                onToggleSubtask: widget.onToggleSubtask,
                 onAssign: widget.onAssign,
                 showAssignee: widget.showAssignee,
-                subtasksExpanded: widget.subtasksExpanded,
-                onToggleSubtasks: widget.onToggleSubtasks,
               ),
             ),
+            // "13 subtasks" across the bottom; clicked, the subtasks open
+            // under it.
+            if (task.subtasks.isNotEmpty) ...[
+              _SubtasksBar(
+                count: task.subtasks.length,
+                expanded: widget.subtasksExpanded,
+                onPressed: widget.onToggleSubtasks,
+              ),
+              // Opens and closes smoothly.
+              ExpandReveal(
+                open: widget.subtasksExpanded,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: _SubtaskList(
+                    task: task,
+                    onToggleSubtask: widget.onToggleSubtask,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -187,7 +205,8 @@ class _TaskCardState extends State<TaskCard> {
 
 /// Widths of the list view's table columns. Title, Due, Tags and Projects
 /// share the width by flex, so they all grow and shrink with the window;
-/// the menu is fixed.
+/// the menu is fixed. The Focus view's table uses the same shares, its
+/// Column column in Assignee's place, so its title takes the same 40%.
 abstract final class TaskTable {
   /// The checkbox's width ([DoneButton]'s full size) and the space between
   /// it and the title.
@@ -202,20 +221,6 @@ abstract final class TaskTable {
       assigneeFlex = 3,
       columnFlex = 3;
 
-  /// A column's share of the row. Beside a Column column (the Focus
-  /// view's list) the shares are counted in halves, and Projects gives
-  /// half of one (about 20px at that view's width) to the title.
-  static int flex(int base, {required bool showColumn}) =>
-      showColumn ? 2 * base : base;
-
-  /// The title's share (see [flex]): three shares more beside a
-  /// Column.
-  static int titleFlexFor({required bool showColumn}) =>
-      showColumn ? 2 * titleFlex + 6 : titleFlex;
-
-  /// Projects' share (see [flex]): half a share less beside a Column.
-  static int projectsFlexFor({required bool showColumn}) =>
-      showColumn ? 2 * projectsFlex - 1 : projectsFlex;
   static const gap = 12.0;
 
   /// Space between a column line and the content on each side of it: the
@@ -278,29 +283,29 @@ abstract final class TaskTable {
           child: Row(
             children: withLines(context, [
               Expanded(
-                flex: titleFlexFor(showColumn: showColumn),
+                flex: titleFlex,
                 child: label('Title'),
               ),
               if (showColumn)
                 Expanded(
-                  flex: flex(columnFlex, showColumn: showColumn),
+                  flex: columnFlex,
                   child: label('Column'),
                 ),
               if (showAssignee)
                 Expanded(
-                  flex: flex(assigneeFlex, showColumn: showColumn),
+                  flex: assigneeFlex,
                   child: label('Assignee'),
                 ),
               Expanded(
-                flex: flex(dueFlex, showColumn: showColumn),
+                flex: dueFlex,
                 child: label('Due'),
               ),
               Expanded(
-                flex: flex(tagsFlex, showColumn: showColumn),
+                flex: tagsFlex,
                 child: label('Labels'),
               ),
               Expanded(
-                flex: projectsFlexFor(showColumn: showColumn),
+                flex: projectsFlex,
                 child: label('Projects'),
               ),
               const SizedBox(width: menu),
@@ -415,9 +420,7 @@ class _TaskRowState extends State<TaskRow> {
                     // The checkbox is inside the title column, so the
                     // header's "Title" sits above it.
                     Expanded(
-                      flex: TaskTable.titleFlexFor(
-                        showColumn: widget.columns != null,
-                      ),
+                      flex: TaskTable.titleFlex,
                       child: Row(
                         spacing: TaskTable.titleGap,
                         children: [
@@ -475,10 +478,7 @@ class _TaskRowState extends State<TaskRow> {
                     ),
                     if (widget.columns case final columns?)
                       Expanded(
-                        flex: TaskTable.flex(
-                          TaskTable.columnFlex,
-                          showColumn: widget.columns != null,
-                        ),
+                        flex: TaskTable.columnFlex,
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: _ColumnLabel(
@@ -490,10 +490,7 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     if (widget.showAssignee)
                       Expanded(
-                        flex: TaskTable.flex(
-                          TaskTable.assigneeFlex,
-                          showColumn: widget.columns != null,
-                        ),
+                        flex: TaskTable.assigneeFlex,
                         child: _AssigneeLabel(
                           assigneeId: task.assigneeId,
                           onChanged: widget.onAssign,
@@ -501,10 +498,7 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     // A date too long for the column ends in "…".
                     Expanded(
-                      flex: TaskTable.flex(
-                        TaskTable.dueFlex,
-                        showColumn: widget.columns != null,
-                      ),
+                      flex: TaskTable.dueFlex,
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: task.dueDate == null
@@ -513,10 +507,7 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     ),
                     Expanded(
-                      flex: TaskTable.flex(
-                        TaskTable.tagsFlex,
-                        showColumn: widget.columns != null,
-                      ),
+                      flex: TaskTable.tagsFlex,
                       // One line: as many as fit, then "+N"; hovering
                       // shows them all.
                       child: Padding(
@@ -531,9 +522,7 @@ class _TaskRowState extends State<TaskRow> {
                       ),
                     ),
                     Expanded(
-                      flex: TaskTable.projectsFlexFor(
-                        showColumn: widget.columns != null,
-                      ),
+                      flex: TaskTable.projectsFlex,
                       // Like the labels: one line, as many as fit, then
                       // "+N"; hovering shows them all. Only one, too long:
                       // its name ends in "…".
@@ -663,19 +652,13 @@ class _Body extends StatelessWidget {
     required this.task,
     this.completed = false,
     this.onToggleCompleted,
-    this.onToggleSubtask,
     this.onAssign,
     this.showAssignee = true,
-    this.subtasksExpanded = false,
-    this.onToggleSubtasks,
   });
   final Task task;
   final bool showAssignee;
-  final bool subtasksExpanded;
-  final VoidCallback? onToggleSubtasks;
   final bool completed;
   final VoidCallback? onToggleCompleted;
-  final ValueChanged<String>? onToggleSubtask;
   final ValueChanged<String?>? onAssign;
 
   @override
@@ -713,54 +696,11 @@ class _Body extends StatelessWidget {
                   decorationColor: context.colors.text,
                 ),
               ),
-              // Shows or hides the subtasks, at the end of the title.
-              if (task.subtasks.isNotEmpty)
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: _SubtaskToggle(
-                      subtasks: task.subtasks,
-                      expanded: subtasksExpanded,
-                      onPressed: onToggleSubtasks,
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
-        // No description: it's only shown in the task form.
-        // The subtasks as a tree, in their order (rearranged in the form
-        // or the list view).
-        if (task.subtasks.isNotEmpty && subtasksExpanded)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, sub)
-                  in task.subtasks.take(cardSubtaskLimit).indexed)
-                SubtaskLine(
-                  subtask: sub,
-                  last: i == min(task.subtasks.length, cardSubtaskLimit) - 1,
-                  onToggle: onToggleSubtask == null
-                      ? null
-                      : () => onToggleSubtask!(sub.id),
-                ),
-              // Past the limit, just how many more: the form shows them
-              // all.
-              if (task.subtasks.length > cardSubtaskLimit)
-                Padding(
-                  padding: const EdgeInsets.only(left: 26, top: 2, bottom: 3),
-                  child: Text(
-                    '+${task.subtasks.length - cardSubtaskLimit} more',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.35,
-                      color: context.colors.mutedText,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        // No description: it's only shown in the task form. The
+        // subtasks are under the card's Subtasks button ([_SubtasksBar]).
         // The tags, then the assignee and due date at the bottom. (The
         // other projects are only listed in the list view and the form.)
         if (task.tags.isNotEmpty)
@@ -1199,6 +1139,108 @@ class _SubtaskToggleState extends State<_SubtaskToggle> {
       ),
     );
   }
+}
+
+/// A board card's Subtasks button: across the card's full width at its
+/// bottom, below a line, saying how many there are; it opens and closes
+/// the list of them under it.
+class _SubtasksBar extends StatefulWidget {
+  const _SubtasksBar({
+    required this.count,
+    required this.expanded,
+    this.onPressed,
+  });
+  final int count;
+  final bool expanded;
+  final VoidCallback? onPressed;
+
+  @override
+  State<_SubtasksBar> createState() => _SubtasksBarState();
+}
+
+class _SubtasksBarState extends State<_SubtasksBar> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final hovered = _hovered && widget.onPressed != null;
+    final count = widget.count;
+    return MouseRegion(
+      cursor: widget.onPressed == null
+          ? MouseCursor.defer
+          : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        // Its own tap: it doesn't open the card.
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPressed,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            // Its own hover, stronger than the card's.
+            color: hovered ? context.colors.hoverStrong : null,
+            border: Border(top: BorderSide(color: context.colors.cardBorder)),
+          ),
+          child: Row(
+            spacing: 6,
+            children: [
+              Expanded(
+                child: Text(
+                  '$count ${count == 1 ? 'subtask' : 'subtasks'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: context.colors.text),
+                ),
+              ),
+              Icon(
+                widget.expanded ? Symbols.expand_less : Symbols.expand_more,
+                size: 16,
+                color: context.colors.text,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A board card's subtasks, as a tree in their order (rearranged in the
+/// form or the list view), up to [cardSubtaskLimit].
+class _SubtaskList extends StatelessWidget {
+  const _SubtaskList({required this.task, this.onToggleSubtask});
+  final Task task;
+  final ValueChanged<String>? onToggleSubtask;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, sub) in task.subtasks.take(cardSubtaskLimit).indexed)
+        SubtaskLine(
+          subtask: sub,
+          last: i == min(task.subtasks.length, cardSubtaskLimit) - 1,
+          onToggle: onToggleSubtask == null
+              ? null
+              : () => onToggleSubtask!(sub.id),
+        ),
+      // Past the limit, just how many more: the form shows them all.
+      if (task.subtasks.length > cardSubtaskLimit)
+        Padding(
+          padding: const EdgeInsets.only(left: 26, top: 2, bottom: 3),
+          child: Text(
+            '+${task.subtasks.length - cardSubtaskLimit} more',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              color: context.colors.mutedText,
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 /// The most subtasks a board card lists; the rest are a count.

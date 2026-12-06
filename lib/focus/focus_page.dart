@@ -25,6 +25,7 @@ import '../widgets/pane_dialog.dart';
 import '../widgets/selected_text.dart';
 import 'focus_session.dart';
 import 'focus_timer.dart';
+import '../widgets/stable_digits.dart';
 
 /// The page's side padding and widest content, like the dashboard's.
 const _pagePadding = 24.0;
@@ -782,7 +783,7 @@ class _PresetButton extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           spacing: 3,
           children: [
-            Text('$minutes', style: _bigNumber.copyWith(color: color)),
+            StableDigits('$minutes', style: _bigNumber.copyWith(color: color)),
             Text(
               'min',
               style: TextStyle(
@@ -1493,7 +1494,7 @@ class _FocusSidebarTimerState extends State<FocusSidebarTimer> {
       // Its right edge level with the numbers in the projects' counts
       // (their box's 4 margin and 6 padding).
       padding: const EdgeInsets.only(right: 10),
-      child: Text(
+      child: StableDigits(
         formatCountdown(s.remaining(now)),
         style: TextStyle(
           fontSize: 12,

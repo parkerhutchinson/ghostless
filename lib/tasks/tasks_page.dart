@@ -30,11 +30,9 @@ import 'task_editor.dart';
 import 'task_repository.dart';
 import '../app_theme.dart';
 import '../widgets/sliding_toggle.dart';
+import '../widgets/expand_reveal.dart';
 
 enum TaskView { board, list, dashboard }
-
-/// Width of the list view (including its side padding).
-const listMaxWidth = 1250.0;
 
 /// Builds the card for a task, as shown in the current project. [lifted] is
 /// the copy that follows the pointer while dragging (no buttons).
@@ -1286,75 +1284,69 @@ class _TaskListState extends State<_TaskList> {
     Map<Key, int> keys, {
     required bool narrow,
   }) {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: listMaxWidth),
-        // Each section has its own column header, under its heading.
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: LayoutBuilder(
-                // Fades out at the window's bottom while there's more below,
-                // like a full board column.
-                // The scrollbar outside the fade, so it doesn't fade too
-                // (the list's own is turned off).
-                builder: (context, constraints) => ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(context)
-                      .copyWith(scrollbars: false),
-                  // The 8px bar 8px in from the edge, centred in the
-                  // list's 24px right margin, like the Focus and Company
-                  // pages' bars.
-                  child: ScrollbarTheme(
-                    data: ScrollbarTheme.of(context)
-                        .copyWith(crossAxisMargin: 8),
-                    child: Scrollbar(
+    // As wide as the pane (no max width).
+    // Each section has its own column header, under its heading.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            // Fades out at the window's bottom while there's more below,
+            // like a full board column.
+            // The scrollbar outside the fade, so it doesn't fade too
+            // (the list's own is turned off).
+            builder: (context, constraints) => ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              // The 8px bar 8px in from the edge, centred in the
+              // list's 24px right margin, like the Focus and Company
+              // pages' bars.
+              child: ScrollbarTheme(
+                data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: 8),
+                child: Scrollbar(
+                  controller: _scroll,
+                  child: BottomFade(
+                    child: ListView.builder(
                       controller: _scroll,
-                      child: BottomFade(
-                        child: ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.fromLTRB(
-                            24,
-                            0,
-                            24,
-                            fabClearance,
-                          ),
-                          itemCount: items.length + 1,
-                          // Rows keep their state (hover, open menus) as items
-                          // around them come and go.
-                          findChildIndexCallback: (key) => keys[key],
-                          itemBuilder: (context, k) {
-                            if (k == items.length) return _addSection(items);
-                            final item = items[k];
-                            return KeyedSubtree(
-                              key: item.key,
-                              child: _section(
-                                item,
-                                last:
-                                    k + 1 == items.length ||
-                                    items[k + 1].index != item.index,
-                                child: _item(
-                                  context,
-                                  item,
-                                  previous: k == 0 ? null : items[k - 1],
-                                  rowWidth: narrow
-                                      ? _scrollWidth - 48
-                                      : constraints.maxWidth - 48,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                      padding: const EdgeInsets.fromLTRB(
+                        24,
+                        0,
+                        24,
+                        fabClearance,
                       ),
+                      itemCount: items.length + 1,
+                      // Rows keep their state (hover, open menus) as items
+                      // around them come and go.
+                      findChildIndexCallback: (key) => keys[key],
+                      itemBuilder: (context, k) {
+                        if (k == items.length) return _addSection(items);
+                        final item = items[k];
+                        return KeyedSubtree(
+                          key: item.key,
+                          child: _section(
+                            item,
+                            last:
+                                k + 1 == items.length ||
+                                items[k + 1].index != item.index,
+                            child: _item(
+                              context,
+                              item,
+                              previous: k == 0 ? null : items[k - 1],
+                              rowWidth: narrow
+                                  ? _scrollWidth - 48
+                                  : constraints.maxWidth - 48,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -1674,12 +1666,15 @@ class _TaskListState extends State<_TaskList> {
                 ),
             ],
           ),
-          if (expanded)
-            SubtaskList(
+          // Opens and closes smoothly, like a board card's.
+          ExpandReveal(
+            open: expanded,
+            child: SubtaskList(
               task: task,
               onToggle: (id) => widget.onToggleSubtask(task.id, id),
               onMove: (id, index) => widget.onMoveSubtask(task.id, id, index),
             ),
+          ),
         ],
       ),
     );

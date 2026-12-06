@@ -51,6 +51,45 @@ flutter:
   # Inter 4.1 (https://github.com/rsms/inter, SIL OFL 1.1: assets/fonts/OFL.txt),
   # bundled so the sandboxed app works offline. Set app-wide in buildAppTheme().
   fonts:
+    # The app's text (appFontFamily): Inter up to Medium, Brenden for
+    # SemiBold and heavier, so anything bold or a heading is Brenden.
+    - family: App
+      fonts:
+        - asset: assets/fonts/Inter-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/BNBrenden-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/Inter-SemiBoldItalic.ttf
+          weight: 600
+          style: italic
+        - asset: assets/fonts/BNBrenden-Bold.otf
+          weight: 700
+        - asset: assets/fonts/Inter-BoldItalic.ttf
+          weight: 700
+          style: italic
+        - asset: assets/fonts/BNBrenden-Black.otf
+          weight: 900
+    - family: Brenden
+      fonts:
+        - asset: assets/fonts/BNBrenden-Light.otf
+          weight: 300
+        - asset: assets/fonts/BNBrenden-Regular.otf
+          weight: 400
+        - asset: assets/fonts/BNBrenden-Medium.otf
+          weight: 500
+        - asset: assets/fonts/BNBrenden-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/BNBrenden-Bold.otf
+          weight: 700
+        - asset: assets/fonts/BNBrenden-Black.otf
+          weight: 900
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Light.ttf

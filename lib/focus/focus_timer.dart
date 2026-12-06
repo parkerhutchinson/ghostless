@@ -13,6 +13,7 @@ import '../tasks/task.dart';
 import '../tasks/task_repository.dart';
 import '../projects/project_dashboard.dart' show DashboardBar;
 import 'focus_session.dart';
+import '../widgets/stable_digits.dart';
 
 /// The focus timer, on the Focus page in place of its form (sliding up
 /// over it when started): the time left in big digits over the
@@ -298,13 +299,13 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
               ),
           ],
         ),
-        Text(
+        StableDigits(
           formatCountdown(s.remaining(now)),
           style: TextStyle(
             fontSize: 68,
             height: 1.1,
             fontWeight: FontWeight.w700,
-            letterSpacing: -3,
+            letterSpacing: -1,
             color: colors.text,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
