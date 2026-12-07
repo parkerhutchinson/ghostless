@@ -13,6 +13,7 @@ import '../tasks/task.dart';
 import '../tasks/task_repository.dart';
 import '../projects/project_dashboard.dart' show DashboardBar;
 import 'focus_session.dart';
+import '../widgets/sidebar_drawer.dart';
 import '../widgets/stable_digits.dart';
 
 /// The focus timer, on the Focus page in place of its form (sliding up
@@ -302,7 +303,8 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
         StableDigits(
           formatCountdown(s.remaining(now)),
           style: TextStyle(
-            fontSize: 68,
+            // Smaller while the sidebar is hidden (a narrow window).
+            fontSize: sidebarCollapsed(context) ? 56 : 68,
             height: 1.1,
             fontWeight: FontWeight.w700,
             letterSpacing: -1,
@@ -351,7 +353,27 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
             '$done of ${work.picked.length} done',
             style: TextStyle(fontSize: 12, color: colors.mutedText),
           ),
-        if (work.picked.isNotEmpty)
+        // While the sidebar is hidden (a narrow window), just the check,
+        // 32 square like the page's corner buttons.
+        if (work.picked.isNotEmpty && sidebarCollapsed(context))
+          OutlinedButton(
+            onPressed: current == null
+                ? null
+                : () => widget.tasks.toggleCompleted(
+                    current.id,
+                    projectId: current.originId,
+                  ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colors.text,
+              side: BorderSide(color: colors.cardBorder),
+              fixedSize: const Size.square(32),
+              minimumSize: const Size.square(32),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Icon(Symbols.check, size: 16),
+          )
+        else if (work.picked.isNotEmpty)
           OutlinedButton.icon(
             onPressed: current == null
                 ? null
@@ -447,6 +469,16 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
   Widget _controls(BuildContext context, bool finished, bool running) {
     final colors = context.colors;
     final scheme = Theme.of(context).colorScheme;
+    // 32 square while the sidebar is hidden (a narrow window), like the
+    // Complete check.
+    final square = sidebarCollapsed(context)
+        ? IconButton.styleFrom(
+            fixedSize: const Size.square(32),
+            minimumSize: const Size.square(32),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          )
+        : null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
@@ -464,11 +496,11 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
                   backgroundColor: Colors.transparent,
                   foregroundColor: colors.text,
                   side: BorderSide(color: colors.cardBorder),
-                )
+                ).merge(square)
               : IconButton.styleFrom(
                   backgroundColor: scheme.primary,
                   foregroundColor: scheme.onPrimary,
-                ),
+                ).merge(square),
           icon: Icon(running ? Symbols.pause : Symbols.play_arrow, size: 20),
         ),
         IconButton.outlined(
@@ -477,7 +509,7 @@ class _FocusTimerPanelState extends State<FocusTimerPanel>
           style: IconButton.styleFrom(
             foregroundColor: colors.text,
             side: BorderSide(color: colors.cardBorder),
-          ),
+          ).merge(square),
           icon: const Icon(Symbols.edit, size: 18),
         ),
       ],

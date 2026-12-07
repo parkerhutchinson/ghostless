@@ -1089,15 +1089,21 @@ class _RingTile extends StatelessWidget {
               ),
             ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 10,
+          // The legend and the footer (overdue) close together.
+          Column(
+            spacing: 2,
             children: [
-              _Legend(color: accent, label: 'Done', count: done),
-              _Legend(color: colors.divider, label: 'Open', count: _open),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 10,
+                children: [
+                  _Legend(color: accent, label: 'Done', count: done),
+                  _Legend(color: colors.divider, label: 'Open', count: _open),
+                ],
+              ),
+              ?footer,
             ],
           ),
-          ?footer,
         ],
       ),
     );

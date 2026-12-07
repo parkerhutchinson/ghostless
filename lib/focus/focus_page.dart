@@ -88,14 +88,14 @@ class _FocusPageState extends State<FocusPage> {
 
   /// Opens [task]'s form over this view (not on its board), on its
   /// origin board if this profile sees it, else another of its projects.
-  void _openTask(Task task) {
+  Future<void> _openTask(Task task) async {
     final visible = {for (final p in widget.projects) p.id};
     final board = [
       task.originId,
       ...task.multiHomes,
     ].where(visible.contains).firstOrNull;
     if (board == null) return;
-    showTaskEditor(
+    await showTaskEditor(
       context,
       widget.tasks,
       task: task,
@@ -667,7 +667,7 @@ class _SessionArea extends StatelessWidget {
       spacing: 16,
       children: [
         SizedBox(
-          height: _tileHeight,
+          height: sidebarCollapsed(context) ? _narrowTileHeight : _tileHeight,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
@@ -726,11 +726,29 @@ class _SessionArea extends StatelessWidget {
               onPressed: () => onRepeat(!s.repeat),
             ),
             const Spacer(),
-            FilledButton.icon(
-              onPressed: onStart,
-              icon: const Icon(Symbols.play_arrow, size: 18),
-              label: Text('Start ${s.minutes} min'),
-            ),
+            // While the sidebar is hidden (a narrow window), just the
+            // icon, 32 square like the timer's buttons.
+            if (!sidebarCollapsed(context))
+              FilledButton.icon(
+                onPressed: onStart,
+                icon: const Icon(Symbols.play_arrow, size: 18),
+                label: Text('Start ${s.minutes} min'),
+              )
+            else
+              Tooltip(
+                message: 'Start ${s.minutes} min',
+                waitDuration: const Duration(milliseconds: 600),
+                child: FilledButton(
+                  onPressed: onStart,
+                  style: FilledButton.styleFrom(
+                    fixedSize: const Size.square(32),
+                    minimumSize: const Size.square(32),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Icon(Symbols.play_arrow, size: 20),
+                ),
+              ),
           ],
         ),
       ],
@@ -741,6 +759,13 @@ class _SessionArea extends StatelessWidget {
 /// How tall the length's tiles are: room for [_bigNumber].
 const _tileHeight = 88.0;
 
+/// The tiles while the sidebar is hidden (a narrow window): the smaller
+/// number and "min" under it (about 45) with 10 above and below.
+const _narrowTileHeight = 64.0;
+
+/// The line height of the "min" under a length's number.
+const _minLabelHeight = 16.0;
+
 /// The length's numbers: nearly the timer's size, in its style (the
 /// dashboard's big numbers).
 const _bigNumber = TextStyle(
@@ -748,6 +773,16 @@ const _bigNumber = TextStyle(
   height: 1.1,
   fontWeight: FontWeight.w700,
   letterSpacing: -2,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+/// While the sidebar is hidden (a narrow window): half the size, with
+/// "min" under the number instead of after it.
+const _smallNumber = TextStyle(
+  fontSize: 26,
+  height: 1.1,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -1,
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
@@ -767,6 +802,20 @@ class _PresetButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = selected ? scheme.onPrimary : context.colors.text;
+    final narrow = sidebarCollapsed(context);
+    final number = StableDigits(
+      '$minutes',
+      style: (narrow ? _smallNumber : _bigNumber).copyWith(color: color),
+    );
+    final label = Text(
+      'min',
+      style: TextStyle(
+        fontSize: 13,
+        height: narrow ? _minLabelHeight / 13 : null,
+        fontWeight: FontWeight.w500,
+        color: color.withValues(alpha: 0.75),
+      ),
+    );
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
@@ -777,23 +826,17 @@ class _PresetButton extends StatelessWidget {
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          spacing: 3,
-          children: [
-            StableDigits('$minutes', style: _bigNumber.copyWith(color: color)),
-            Text(
-              'min',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: color.withValues(alpha: 0.75),
+        // Narrow, the number with "min" under it, centered; otherwise
+        // "min" after it.
+        child: narrow
+            ? Column(mainAxisSize: MainAxisSize.min, children: [number, label])
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                spacing: 3,
+                children: [number, label],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -858,49 +901,106 @@ class _CustomMinutesState extends State<_CustomMinutes> {
       borderRadius: formRadius,
       borderSide: BorderSide(color: colors.cardBorder),
     );
+    final narrow = sidebarCollapsed(context);
     return Tooltip(
       message: 'Any length, in minutes (up to ${FocusSession.maxMinutes})',
       waitDuration: const Duration(milliseconds: 600),
       // Filling its tile, the height of the others (a fixed height in
-      // the decoration doesn't hold with a font this big).
-      child: TextField(
-        controller: _text,
-        focusNode: _focus,
-        expands: true,
-        maxLines: null,
-        // Return sets it (not a new line: it fills the tile, so it's
-        // multiline to Flutter).
-        textInputAction: TextInputAction.done,
-        textAlign: TextAlign.center,
-        textAlignVertical: TextAlignVertical.center,
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(3),
-        ],
-        onSubmitted: (_) => _apply(),
-        style: _bigNumber.copyWith(color: colors.text),
-        decoration: InputDecoration(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          isDense: true,
-          enabledBorder: border,
-          border: border,
-          focusedBorder: border.copyWith(
-            borderSide: BorderSide(
-              color: Theme.of(context).colorScheme.primary,
-              width: 1.5,
-            ),
-          ),
-          suffixText: 'min',
-          suffixStyle: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: colors.mutedText,
+      // the decoration doesn't hold with a font this big). "min" after
+      // the number; narrow, under it ([_narrowField]).
+      child: !narrow ? _field(colors, border) : _narrowField(colors),
+    );
+  }
+
+  /// Narrow: laid out like a preset, the number with "min" right under it,
+  /// centered in the bordered tile (accent border while typing). A click
+  /// anywhere on the tile types in it.
+  Widget _narrowField(AppColors colors) => ListenableBuilder(
+    listenable: _focus,
+    builder: (context, _) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _focus.requestFocus,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: formRadius,
+          border: _focus.hasFocus
+              ? Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                )
+              : Border.all(color: colors.cardBorder),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _text,
+                focusNode: _focus,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(3),
+                ],
+                onSubmitted: (_) => _apply(),
+                style: _smallNumber.copyWith(color: colors.text),
+                decoration: const InputDecoration.collapsed(hintText: null),
+              ),
+              Text(
+                'min',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: _minLabelHeight / 13,
+                  fontWeight: FontWeight.w500,
+                  color: colors.mutedText,
+                ),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+
+  Widget _field(AppColors colors, OutlineInputBorder border) => TextField(
+    controller: _text,
+    focusNode: _focus,
+    expands: true,
+    maxLines: null,
+    // Return sets it (not a new line: it fills the tile, so it's
+    // multiline to Flutter).
+    textInputAction: TextInputAction.done,
+    textAlign: TextAlign.center,
+    textAlignVertical: TextAlignVertical.center,
+    keyboardType: TextInputType.number,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(3),
+    ],
+    onSubmitted: (_) => _apply(),
+    style: _bigNumber.copyWith(color: colors.text),
+    decoration: InputDecoration(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      isDense: true,
+      enabledBorder: border,
+      border: border,
+      focusedBorder: border.copyWith(
+        borderSide: BorderSide(
+          color: Theme.of(context).colorScheme.primary,
+          width: 1.5,
+        ),
+      ),
+      suffixText: 'min',
+      suffixStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: colors.mutedText,
+      ),
+    ),
+  );
 }
 
 /// An option to switch on or off: its icon and name, filled with the
@@ -924,18 +1024,34 @@ class _ToggleButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       waitDuration: const Duration(milliseconds: 600),
-      child: TextButton.icon(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          backgroundColor: on ? scheme.primary : null,
-          foregroundColor: on ? scheme.onPrimary : context.colors.text,
-          side: on ? null : BorderSide(color: context.colors.cardBorder),
-        ),
-        icon: Icon(icon, size: 16),
-        label: Text(label),
-      ),
+      // While the sidebar is hidden (a narrow window), just the icon, 32
+      // square like the timer's buttons.
+      child: !sidebarCollapsed(context)
+          ? TextButton.icon(
+              onPressed: onPressed,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                backgroundColor: on ? scheme.primary : null,
+                foregroundColor: on ? scheme.onPrimary : context.colors.text,
+                side: on ? null : BorderSide(color: context.colors.cardBorder),
+              ),
+              icon: Icon(icon, size: 16),
+              label: Text(label),
+            )
+          : TextButton(
+              onPressed: onPressed,
+              style: TextButton.styleFrom(
+                fixedSize: const Size.square(32),
+                minimumSize: const Size.square(32),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: on ? scheme.primary : null,
+                foregroundColor: on ? scheme.onPrimary : context.colors.text,
+                side: on ? null : BorderSide(color: context.colors.cardBorder),
+              ),
+              child: Icon(icon, size: 16),
+            ),
     );
   }
 }
@@ -961,7 +1077,8 @@ class _StepButton extends StatelessWidget {
         foregroundColor: context.colors.text,
         side: BorderSide(color: context.colors.cardBorder),
       ),
-      child: Icon(icon, size: 32),
+      // Half the size while the sidebar is hidden (a narrow window).
+      child: Icon(icon, size: sidebarCollapsed(context) ? 16 : 32),
     ),
   );
 }

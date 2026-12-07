@@ -17,6 +17,7 @@ Future<T?> showFadeMenu<T>(
   BuildContext context, {
   required List<PopupMenuEntry<T>> items,
   BoxConstraints? constraints,
+  Duration? closeAfterLeaving,
 }) {
   final box = context.findRenderObject()! as RenderBox;
   final navigator = Navigator.of(context);
@@ -29,6 +30,7 @@ Future<T?> showFadeMenu<T>(
     _FadeMenuRoute<T>(
       anchor: rect,
       constraints: constraints,
+      closeAfterLeaving: closeAfterLeaving,
       items: items,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
     ),

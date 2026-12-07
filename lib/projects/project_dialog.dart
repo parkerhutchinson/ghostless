@@ -11,6 +11,7 @@ import '../tasks/form_buttons.dart';
 import '../tasks/rich_text/rich_text_editor.dart';
 import '../widgets/pane_dialog.dart';
 import '../widgets/selected_text.dart';
+import '../widgets/frosted_bar.dart' show pageTitleSize;
 
 /// What the project dialog returns: the name, color, logo (null for
 /// none) and description (Markdown), or [delete].
@@ -136,7 +137,14 @@ class _ProjectDialogState extends State<_ProjectDialog> {
     final isNew = widget.project == null;
     return AlertDialog(
       backgroundColor: context.colors.surface,
-      title: Text(isNew ? 'New project' : 'Edit project'),
+      // The project header's title style: bold, its size.
+      title: Text(
+        isNew ? 'New project' : 'Edit project',
+        style: TextStyle(
+          fontSize: pageTitleSize(context),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
       content: SizedBox(
         // Wide enough for the description's toolbar.
         width: 400,

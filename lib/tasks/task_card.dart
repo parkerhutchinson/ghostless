@@ -940,9 +940,14 @@ class DoneButton extends StatelessWidget {
     required this.done,
     this.onPressed,
     this.size = 13,
+    this.tooltip,
   });
   final bool done;
   final VoidCallback? onPressed;
+
+  /// Its hover text; by default "Mark as (not) complete". Empty for none
+  /// (a checkbox that doesn't complete a task, e.g. Export's projects).
+  final String? tooltip;
 
   /// Width and height: [taskCheckboxSize] for a task's own checkbox;
   /// subtasks use the smaller default.
@@ -953,7 +958,8 @@ class DoneButton extends StatelessWidget {
     // White, or near-black on a light background.
     final fill = context.colors.text;
     return Tooltip(
-      message: done ? 'Mark as not complete' : 'Mark as complete',
+      message:
+          tooltip ?? (done ? 'Mark as not complete' : 'Mark as complete'),
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -1401,19 +1407,40 @@ class _ColumnLabel extends StatelessWidget {
       ],
     );
     if (onChanged == null) return label;
-    return MenuAnchor(
-      menuChildren: [
-        for (final c in columns)
-          MenuItemButton(
-            onPressed: c.id == current.id ? null : () => onChanged(c.id),
-            trailingIcon: c.id == current.id
-                ? Icon(Symbols.check, size: 16, color: colors.text)
-                : null,
-            child: Text(c.title, style: const TextStyle(fontSize: 13)),
-          ),
-      ],
-      builder: (context, menu, _) => TextButton(
-        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+    // The sort menu's style: fading in, outlined, no shadow, closing
+    // half a second after the pointer leaves it.
+    return Builder(
+      // Its own context, so the menu is placed against this button.
+      builder: (context) => TextButton(
+        onPressed: () async {
+          final picked = await showFadeMenu<String>(
+            context,
+            closeAfterLeaving: const Duration(milliseconds: 500),
+            items: [
+              for (final c in columns)
+                PopupMenuItem(
+                  value: c.id,
+                  height: 36,
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          c.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: colors.text),
+                        ),
+                      ),
+                      if (c.id == current.id)
+                        Icon(Symbols.check, size: 16, color: colors.text),
+                    ],
+                  ),
+                ),
+            ],
+          );
+          if (picked != null && picked != current.id) onChanged(picked);
+        },
         style: TextButton.styleFrom(
           foregroundColor: colors.text,
           padding: const EdgeInsets.symmetric(horizontal: 6),

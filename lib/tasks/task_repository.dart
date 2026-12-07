@@ -231,6 +231,78 @@ class TaskRepository {
     return get(copy.id);
   }
 
+  /// Makes subtask [subtaskId] of task [taskId] a task of its own, titled
+  /// [title] (the subtask's own title by default), at the top of
+  /// [projectId]'s first column (so it's seen arriving), checked off there if the subtask was. The
+  /// subtask is taken off [taskId]. [assigneeId] is who it's assigned to
+  /// (a personal project's owner). Returns the new task, or null when
+  /// there's no title or [taskId] doesn't exist.
+  Task? promoteSubtask(
+    String taskId,
+    String subtaskId, {
+    required String projectId,
+    String? title,
+    String? assigneeId,
+  }) {
+    final task = get(taskId);
+    if (task == null) return null;
+    final subtask = task.subtasks.where((s) => s.id == subtaskId).firstOrNull;
+    final name = (title ?? subtask?.title ?? '').trim();
+    if (name.isEmpty) return null;
+    var created = create(
+      title: name,
+      status: _columnFor(projectId, ''),
+      originId: projectId,
+      assigneeId: assigneeId,
+    );
+    if (subtask?.done ?? false) {
+      created = created.withCompleted(projectId, true);
+      save(created);
+    }
+    move(created.id, created.status, 0, projectId: projectId);
+    created = get(created.id)!;
+    save(
+      task.copyWith(
+        subtasks: [
+          for (final s in task.subtasks)
+            if (s.id != subtaskId) s,
+        ],
+      ),
+    );
+    return created;
+  }
+
+  /// Undoes [promoteSubtask]: deletes task [promotedId] and puts it back
+  /// on task [taskId] as [subtask], at [index] among its subtasks (clamped),
+  /// titled and checked off as the promoted task is now in [projectId] (its
+  /// form may have edited it since). Nothing is put back if [taskId] is
+  /// gone, or already has the subtask.
+  void unpromoteSubtask(
+    String promotedId, {
+    required String taskId,
+    required Subtask subtask,
+    required int index,
+    required String projectId,
+  }) {
+    final promoted = get(promotedId);
+    if (promoted != null) delete(promotedId);
+    final task = get(taskId);
+    if (task == null || task.subtasks.any((s) => s.id == subtask.id)) return;
+    final back = promoted == null
+        ? subtask
+        : Subtask(
+            id: subtask.id,
+            title: promoted.title,
+            done: promoted.isCompletedIn(projectId),
+          );
+    save(
+      task.copyWith(
+        subtasks: [...task.subtasks]
+          ..insert(index.clamp(0, task.subtasks.length), back),
+      ),
+    );
+  }
+
   /// Deletes the task and its files (images and attachments). With
   /// [keepImages] the files stay (so an undo can bring the task back
   /// whole); clean them up afterwards with [deleteUnusedImages].

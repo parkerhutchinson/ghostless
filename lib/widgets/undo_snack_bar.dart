@@ -7,6 +7,31 @@ import 'sidebar_drawer.dart';
 /// How long an Undo snack bar stays up.
 const undoSnackBarDuration = Duration(seconds: 10);
 
+/// The toasts' own messenger, above the navigator (see [ToastLayer]).
+final _toastMessenger = GlobalKey<ScaffoldMessengerState>();
+
+/// Where toasts show: above the navigator (around MaterialApp's builder),
+/// so they're on top of every route, the task form included, not under
+/// it. The app's own pages get a messenger of their own inside, so their
+/// Scaffolds don't show toasts a second time. An overlay of its own, for
+/// the ✕ button's tooltip.
+class ToastLayer extends StatelessWidget {
+  const ToastLayer({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ScaffoldMessenger(
+    key: _toastMessenger,
+    child: Overlay.wrap(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: false,
+        body: ScaffoldMessenger(child: child),
+      ),
+    ),
+  );
+}
+
 /// Shows [message] with an Undo button and a close (✕) button, replacing any
 /// current snack bar. Used for deletions and dismissals.
 /// The returned controller's `closed` says whether Undo was pressed.
@@ -20,7 +45,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showUndoSnackBar(
   String message, {
   required VoidCallback onUndo,
 }) {
-  final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+  // Above every route when there's a [ToastLayer] (the app always has).
+  final messenger =
+      (_toastMessenger.currentState ?? ScaffoldMessenger.of(context))
+        ..hideCurrentSnackBar();
   return messenger.showSnackBar(
     SnackBar(
       behavior: SnackBarBehavior.fixed,

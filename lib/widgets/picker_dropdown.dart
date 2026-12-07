@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
-import '../tasks/form_buttons.dart' show formFieldConstraints, formFieldHeight;
+import '../tasks/form_buttons.dart' show formFieldHeight;
 
 /// A row of chips with a box that drops down under it (the task form's
 /// labels and its other projects): [builder] makes the row, with what
@@ -11,6 +11,9 @@ import '../tasks/form_buttons.dart' show formFieldConstraints, formFieldHeight;
 /// the [count] listed items; Enter calls [onSubmitted] with what's typed
 /// and the highlighted item, if any. It stays open to add more; a click
 /// outside it, Escape or the opener again closes it.
+///
+/// Styled like the fade menus (`showFadeMenu`): it fades in and out,
+/// outlined with no shadow, its rows full width and square.
 class PickerDropdown extends StatefulWidget {
   const PickerDropdown({
     super.key,
@@ -23,7 +26,12 @@ class PickerDropdown extends StatefulWidget {
     required this.builder,
     this.onChanged,
     this.inputFormatters,
+    this.emptyText,
   });
+
+  /// Shown under the search, muted, when [list] has nothing for what's
+  /// typed ("No column found"); without it, nothing is shown.
+  final String? emptyText;
 
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -54,8 +62,19 @@ class PickerDropdown extends StatefulWidget {
 
 /// Reach it with a [GlobalKey] to [close] the box (after picking the one
 /// thing a single choice takes).
-class PickerDropdownState extends State<PickerDropdown> {
+class PickerDropdownState extends State<PickerDropdown>
+    with SingleTickerProviderStateMixin {
   final _portal = OverlayPortalController();
+
+  /// Fades the box in and out, as the fade menus do.
+  late final _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+  );
+  late final _opacity = CurvedAnimation(parent: _fade, curve: Curves.easeOut);
+
+  /// Open (or opening); false while it fades out.
+  bool _isOpen = false;
   final _link = LayerLink();
 
   /// Clicks inside the box and on the row don't close it.
@@ -75,6 +94,8 @@ class PickerDropdownState extends State<PickerDropdown> {
   @override
   void dispose() {
     widget.controller.removeListener(_onText);
+    _opacity.dispose();
+    _fade.dispose();
     super.dispose();
   }
 
@@ -86,7 +107,9 @@ class PickerDropdownState extends State<PickerDropdown> {
 
   void _open() {
     setState(() => _highlight = null);
+    _isOpen = true;
     _portal.show();
+    _fade.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.focusNode.requestFocus();
     });
@@ -94,13 +117,17 @@ class PickerDropdownState extends State<PickerDropdown> {
 
   /// Closes the box (if open), clearing what's typed.
   void close() {
-    if (!_portal.isShowing) return;
-    _portal.hide();
+    if (!_isOpen) return;
+    _isOpen = false;
     widget.focusNode.unfocus();
     widget.controller.clear();
+    // Hidden once it's faded out (unless it was opened again meanwhile).
+    _fade.reverse().whenComplete(() {
+      if (!_isOpen && mounted) _portal.hide();
+    });
   }
 
-  void _toggle() => _portal.isShowing ? close() : _open();
+  void _toggle() => _isOpen ? close() : _open();
 
   KeyEventResult _onKey(KeyEvent event, int count) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -136,19 +163,18 @@ class PickerDropdownState extends State<PickerDropdown> {
         focusNode: widget.focusNode,
         inputFormatters: widget.inputFormatters,
         style: const TextStyle(fontSize: 13),
+        // No box: just the placeholder, the text lined up with the rows'
+        // (a line under it separates it from them).
         decoration: InputDecoration(
           hintText: widget.hint,
           hintStyle: TextStyle(color: context.colors.placeholder),
-          constraints: formFieldConstraints,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-          // No focus highlight: the same outline focused as not (the
-          // usual outline color).
-          focusedBorder: OutlineInputBorder(
-            borderRadius: formRadius,
-            borderSide: BorderSide(
-              color: Theme.of(context).colorScheme.outline,
-            ),
-          ),
+          // Just the text's height (a field height would put the text
+          // low in it): the even room around it is the padding outside.
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
         ),
         // Keeps focus after Enter, to add another.
         onEditingComplete: () {},
@@ -159,13 +185,15 @@ class PickerDropdownState extends State<PickerDropdown> {
         onChanged: widget.onChanged,
       ),
     );
+    // The fade menus' card: outlined with the form border, no shadow.
     return Material(
-      color: context.colors.surface,
+      color: PopupMenuTheme.of(context).color ?? context.colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: formRadius,
-        side: BorderSide(color: context.colors.cardBorder),
+        side: BorderSide(color: context.colors.formBorder),
       ),
-      elevation: 4,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 260,
@@ -173,8 +201,34 @@ class PickerDropdownState extends State<PickerDropdown> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(padding: const EdgeInsets.all(8), child: field),
-            if (list != null) Flexible(child: list),
+            // As much room above the search as under it, above its line.
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: field,
+            ),
+            // Full width, between the search and the options.
+            if (list != null || widget.emptyText != null)
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: context.colors.formBorder,
+              ),
+            if (list != null)
+              Flexible(child: list)
+            else if (widget.emptyText case final empty?)
+              // Nothing matches: said in a row like an option's.
+              Container(
+                height: 36,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  empty,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.colors.mutedText,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -197,9 +251,12 @@ class PickerDropdownState extends State<PickerDropdown> {
             onTapOutside: (_) => close(),
             // Clicks in the list keep the field focused.
             child: TextFieldTapRegion(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 320),
-                child: _box(context),
+              child: FadeTransition(
+                opacity: _opacity,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: _box(context),
+                ),
               ),
             ),
           ),
@@ -213,8 +270,9 @@ class PickerDropdownState extends State<PickerDropdown> {
   );
 }
 
-/// One item in a [PickerDropdown]'s list: shaded when [active] (↑ ↓), and
-/// kept in view as it moves.
+/// One item in a [PickerDropdown]'s list, like a fade menu's item: full
+/// width and square, at least 36 tall; shaded when hovered or [active]
+/// (↑ ↓), and kept in view as it moves.
 class PickerItem extends StatelessWidget {
   const PickerItem({
     super.key,
@@ -236,15 +294,13 @@ class PickerItem extends StatelessWidget {
       });
     }
     return InkWell(
-      borderRadius: formRadius,
       onTap: onTap,
       splashFactory: NoSplash.splashFactory,
       child: Container(
-        decoration: BoxDecoration(
-          color: active ? context.colors.hover : null,
-          borderRadius: formRadius,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        color: active ? context.colors.hover : null,
+        constraints: const BoxConstraints(minHeight: 36),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: child,
       ),
     );
@@ -263,7 +319,8 @@ class PickerList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView.builder(
-    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+    // None: the rows' shades meet the box's edges, as in a fade menu.
+    padding: EdgeInsets.zero,
     shrinkWrap: true,
     itemCount: itemCount,
     itemBuilder: itemBuilder,

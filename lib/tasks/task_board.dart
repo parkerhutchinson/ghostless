@@ -852,12 +852,8 @@ class _ColumnMenu extends StatelessWidget {
               ? item('Expand $noun', Symbols.unfold_more, toggle)
               : item('Collapse $noun', Symbols.vertical_align_center, toggle),
         item('Rename', Symbols.type_specimen, onRename),
-        item(
-          'Delete $noun',
-          Symbols.block,
-          onDelete,
-          color: Colors.red.shade300,
-        ),
+        // In the text color like the others, not red.
+        item('Delete $noun', Symbols.block, onDelete),
       ],
     );
   }

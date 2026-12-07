@@ -119,7 +119,7 @@ class _ActivityPageState extends State<ActivityPage> {
     super.dispose();
   }
 
-  void _open(Task task) {
+  Future<void> _open(Task task) async {
     // The board to open it on: its origin if this profile sees it, else
     // another of its projects that it does.
     final visible = {for (final p in widget.projects) p.id};
@@ -129,7 +129,7 @@ class _ActivityPageState extends State<ActivityPage> {
     ].where(visible.contains).firstOrNull;
     if (board == null) return;
     if (widget.onOpenTask case final open?) return open(task, board);
-    showTaskEditor(
+    await showTaskEditor(
       context,
       widget.tasks,
       task: task,

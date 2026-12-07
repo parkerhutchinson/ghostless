@@ -44,6 +44,10 @@ import '../files/arriving_file.dart';
 /// Opens the editor for [task], or for a new task in [status] when [task]
 /// is null. [projectId] is the project it's opened from: the task is always
 /// in it, and the Multi-home field offers the other projects.
+///
+/// When a subtask is promoted to a task, the form switches to the new task
+/// in place (see [_EditorSwitcher]) and [onPromoted] is told, so the caller
+/// can outline the new task's card. Completes when the form closes.
 Future<void> showTaskEditor(
   BuildContext context,
   TaskRepository repo, {
@@ -53,6 +57,7 @@ Future<void> showTaskEditor(
   List<Project> projects = const [],
   ProjectRepository? projectRepo,
   ValueChanged<Task>? onDelete,
+  ValueChanged<Task>? onPromoted,
 }) => showGeneralDialog<void>(
   context: context,
   // Clicking outside the panel (or Escape) closes it without saving.
@@ -64,14 +69,20 @@ Future<void> showTaskEditor(
   transitionDuration: const Duration(milliseconds: 220),
   pageBuilder: (_, _, _) => Align(
     alignment: Alignment.centerRight,
-    child: TaskEditor(
-      repo: repo,
-      task: task,
-      initialStatus: status,
-      projectId: projectId,
-      projects: projects,
-      projectRepo: projectRepo,
-      onDelete: onDelete,
+    child: _EditorSwitcher(
+      first: task,
+      onPromoted: onPromoted,
+      editor: (task, promote) => TaskEditor(
+        key: ValueKey(task?.id),
+        repo: repo,
+        task: task,
+        initialStatus: status,
+        projectId: projectId,
+        projects: projects,
+        projectRepo: projectRepo,
+        onDelete: onDelete,
+        onPromoted: promote,
+      ),
     ),
   ),
   // Fades in while moving a little to the left into place (about 40px);
@@ -79,6 +90,160 @@ Future<void> showTaskEditor(
   transitionBuilder: (_, animation, _, child) =>
       _EditorTransition(route: animation, child: child),
 );
+
+/// The task form, switching to another task in place: when a subtask is
+/// promoted, the old form fades out where it is while the new task's
+/// form slides in from the right, together, over the same backdrop.
+///
+/// The new form is built first, while the old one stays still (building a
+/// whole form is one slow frame); the slide starts on the frame after,
+/// and its clock moves at most a 60fps step per frame, so a slow frame
+/// slows it rather than making it jump.
+class _EditorSwitcher extends StatefulWidget {
+  const _EditorSwitcher({
+    required this.first,
+    required this.editor,
+    this.onPromoted,
+  });
+
+  /// The task opened first (null for a new one).
+  final Task? first;
+
+  /// Builds the form for a task; its second argument switches to a
+  /// promoted task.
+  final Widget Function(Task? task, ValueChanged<Task> promote) editor;
+  final ValueChanged<Task>? onPromoted;
+
+  @override
+  State<_EditorSwitcher> createState() => _EditorSwitcherState();
+}
+
+class _EditorSwitcherState extends State<_EditorSwitcher>
+    with SingleTickerProviderStateMixin {
+  /// The whole switch: the old form fades over its first 250ms; the new
+  /// one slides in over the last 380ms, starting 120ms in, once the fade
+  /// is under way.
+  static const _duration = Duration(milliseconds: 500);
+  static const _fadeOut = Interval(0, 0.5, curve: Curves.easeIn);
+  static const _slideIn = Interval(0.24, 1, curve: Curves.easeInOutCubic);
+
+  /// One frame's most at 60fps: the most the slide moves in one frame.
+  static const _maxStep = Duration(microseconds: 16667);
+
+  /// The form showing (or sliding in), and the one sliding out. Each
+  /// keeps its key (a count) for as long as it's shown, so the old form
+  /// stays as it is (not built again) while it slides out.
+  late var _current = (key: 0, form: widget.editor(widget.first, _promote));
+  ({int key, Widget form})? _outgoing;
+
+  /// How far the slide has got, 0 to 1.
+  final _progress = ValueNotifier(0.0);
+  late final _ticker = createTicker(_tick);
+  Duration _last = Duration.zero;
+
+  /// Whether the new form is built and the slide under way.
+  bool _sliding = false;
+
+  void _promote(Task task) {
+    if (_outgoing != null) return; // Mid-switch: let it finish.
+    widget.onPromoted?.call(task);
+    _progress.value = 0;
+    _sliding = false;
+    setState(() {
+      _outgoing = _current;
+      _current = (key: _current.key + 1, form: widget.editor(task, _promote));
+    });
+    // After the frame that builds the new form.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _sliding = true);
+      _last = Duration.zero;
+      _ticker.start();
+    });
+  }
+
+  void _tick(Duration elapsed) {
+    final step = elapsed - _last;
+    _last = elapsed;
+    final add =
+        (step < _maxStep ? step : _maxStep).inMicroseconds /
+        _duration.inMicroseconds;
+    _progress.value = (_progress.value + add).clamp(0.0, 1.0);
+    if (_progress.value >= 1) {
+      _ticker.stop();
+      setState(() {
+        _outgoing = null;
+        _sliding = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _progress.dispose();
+    super.dispose();
+  }
+
+  /// One form, always wrapped the same way (only the values change), so
+  /// switching doesn't build it again.
+  Widget _slot(
+    ({int key, Widget form}) panel, {
+    required double opacity,
+    required double dx,
+    required bool active,
+  }) => KeyedSubtree(
+    key: ValueKey(panel.key),
+    child: IgnorePointer(
+      ignoring: !active,
+      child: ExcludeFocus(
+        excluding: !active,
+        child: Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(dx, 0),
+            child: RepaintBoundary(child: panel.form),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _progress,
+    builder: (context, p, _) {
+      final outgoing = _outgoing;
+      final at = _sliding ? p : 0.0;
+      final t = _slideIn.transform(at);
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Fading out where it is: no clicks, typing or shortcuts
+          // reach it.
+          if (outgoing != null)
+            _slot(
+              outgoing,
+              opacity: 1 - _fadeOut.transform(at),
+              dx: 0,
+              active: false,
+            ),
+          // Sliding in from the right edge (hidden until it starts).
+          _slot(
+            _current,
+            opacity: outgoing == null
+                ? 1
+                : _sliding
+                ? Curves.easeOut.transform(t)
+                : 0,
+            dx: outgoing == null ? 0 : taskEditorWidth * (1 - t),
+            active: true,
+          ),
+        ],
+      );
+    },
+  );
+}
 
 /// The form's entrance and exit: faded in over 350ms while moving 60px
 /// left into place, over a dimmed backdrop fading in with it; faded out
@@ -188,7 +353,12 @@ class TaskEditor extends StatefulWidget {
     this.projects = const [],
     this.projectRepo,
     this.onDelete,
+    this.onPromoted,
   });
+
+  /// Switches the form to the task a subtask was promoted to (see
+  /// [_EditorSwitcher]). Without it, the form just closes.
+  final ValueChanged<Task>? onPromoted;
 
   /// Where the task's labels are kept for suggesting on other tasks.
   final ProjectRepository? projectRepo;
@@ -204,7 +374,9 @@ class TaskEditor extends StatefulWidget {
   /// All projects; the others are offered for multi-homing.
   final List<Project> projects;
 
-  /// Deletes the task (the caller offers undo). No Delete button when null.
+  /// Deletes the task (the caller offers undo). No Delete button when
+  /// null, or when the task isn't from [projectId] (it can only be taken
+  /// out of the others).
   final ValueChanged<Task>? onDelete;
 
   @override
@@ -313,6 +485,63 @@ class _TaskEditorState extends State<TaskEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) => controller?.dispose());
   }
 
+  /// Makes [s] a task of its own (titled as edited here), at the top of
+  /// this board's first column, and takes it off this task. Other edits in
+  /// the form are saved with it (they'd be lost otherwise). The form then
+  /// switches to the new task (see [_EditorSwitcher]), with Undo offered.
+  void _promote(Subtask s) {
+    final task = _task;
+    final title = _titleOf(s).text.trim();
+    if (task == null || title.isEmpty) return;
+    final owner = widget.projects
+        .where((p) => p.id == widget.projectId)
+        .firstOrNull
+        ?.ownerId;
+    final index = _subtasks.indexWhere((x) => x.id == s.id);
+    final repo = widget.repo;
+    final projectId = widget.projectId;
+    final promoted = repo.promoteSubtask(
+      task.id,
+      s.id,
+      projectId: projectId,
+      title: title,
+      assigneeId: owner,
+    );
+    if (promoted == null) return;
+    _removeSubtask(s);
+    if (_canSave) _save();
+    // Undo: the new task goes (its form closes, if open) and the subtask
+    // is back where it was. Shown once the new task's form is built: that
+    // first frame is slow and would use up the toast's slide, so it would
+    // just appear. Two frames on, it slides up on ordinary frames.
+    final host = Navigator.of(context).context;
+    void showUndo() {
+      if (!host.mounted) return;
+      showUndoSnackBar(
+        host,
+        'Promoted "$title" to a task',
+        onUndo: () => repo.unpromoteSubtask(
+          promoted.id,
+          taskId: task.id,
+          subtask: Subtask(id: s.id, title: title, done: s.done),
+          index: index,
+          projectId: projectId,
+        ),
+      );
+    }
+
+    final scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) {
+      scheduler.addPostFrameCallback((_) => showUndo());
+      scheduler.scheduleFrame();
+    });
+    if (widget.onPromoted case final switchTo?) {
+      switchTo(promoted);
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
   /// The subtasks to save: titles as edited, blank ones dropped, plus one
   /// typed in "Add subtask" but not yet added with Enter.
   List<Subtask> _editedSubtasks() => [
@@ -393,8 +622,9 @@ class _TaskEditorState extends State<TaskEditor> {
 
   bool get _isDirty => _snapshot() != _savedSnapshot;
 
-  /// Everything Save would save (and text typed but not yet added), as one
-  /// comparable value.
+  /// Everything Save would save (and label text typed but not yet added),
+  /// as one comparable value. A subtask being typed doesn't count: Save
+  /// lights up once it's added (Enter), not while it's typed.
   String _snapshot() => jsonEncode({
     'title': _title.text.trim(),
     'description': _description.toMarkdown().trim(),
@@ -413,7 +643,6 @@ class _TaskEditorState extends State<TaskEditor> {
     'subtasks': [
       for (final s in _subtasks) [s.id, _titleOf(s).text.trim(), s.done],
     ],
-    'subtaskInput': _subtaskInput.text.trim(),
     'focus': _assignee == _me ? _focusChange : null,
   });
 
@@ -434,6 +663,19 @@ class _TaskEditorState extends State<TaskEditor> {
     }
     _savedSnapshot = _snapshot();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _gone = widget.repo.watch().listen((_) => _closeIfGone());
+  }
+
+  /// Watches for this task being deleted while the form is open (a
+  /// promoted subtask's Undo, another Mac): see [_closeIfGone].
+  StreamSubscription<List<Task>>? _gone;
+
+  /// Closes the form when its task no longer exists, so a Save can't bring
+  /// it back.
+  void _closeIfGone() {
+    final task = _task;
+    if (!mounted || task == null || widget.repo.get(task.id) != null) return;
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
   }
 
   /// Around the form: whether the keyboard focus is somewhere in it.
@@ -462,6 +704,7 @@ class _TaskEditorState extends State<TaskEditor> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _gone?.cancel();
     _formFocus.dispose();
     // Closed (the arrow, Escape, clicking outside): images picked since
     // the last save go with the unsaved edits.
@@ -751,7 +994,8 @@ class _TaskEditorState extends State<TaskEditor> {
       constraints: const BoxConstraints(minWidth: 180),
       itemBuilder: (_) => [
         item('Duplicate', Symbols.content_copy, _isNew ? null : _duplicate),
-        if (widget.onDelete != null)
+        if (widget.onDelete != null &&
+            (_task?.originId ?? widget.projectId) == widget.projectId)
           item(
             'Delete',
             Symbols.block,
@@ -1388,6 +1632,7 @@ class _TaskEditorState extends State<TaskEditor> {
       controller: _projectInput,
       focusNode: _projectFocus,
       hint: 'Find project',
+      emptyText: 'No project found',
       count: (text) => matches(text).length,
       list: (context, text, highlight) {
         final options = matches(text);
@@ -1481,6 +1726,7 @@ class _TaskEditorState extends State<TaskEditor> {
       controller: _columnInput,
       focusNode: _columnFocus,
       hint: 'Find column',
+      emptyText: 'No column found',
       count: (text) => matches(text).length,
       list: (context, text, highlight) {
         final options = matches(text);
@@ -1493,9 +1739,9 @@ class _TaskEditorState extends State<TaskEditor> {
               active: i == highlight,
               onTap: () => pick(c),
               child: Row(
-                spacing: 4,
+                spacing: 12,
                 children: [
-                  Flexible(
+                  Expanded(
                     child: Text(
                       c.title,
                       maxLines: 1,
@@ -1506,9 +1752,10 @@ class _TaskEditorState extends State<TaskEditor> {
                       ),
                     ),
                   ),
-                  // The current column: a ✓ (its text isn't bold).
+                  // The current column: a ✓ at the right, as in the fade
+                  // menus (its text isn't bold).
                   if (c.id == current.id)
-                    Icon(Symbols.check, size: 14, color: colors.text),
+                    Icon(Symbols.check, size: 16, color: colors.text),
                 ],
               ),
             );
@@ -1841,12 +2088,27 @@ class _TaskEditorState extends State<TaskEditor> {
                 visible: hovered == sub.id,
                 child: child!,
               ),
-              child: IconButton(
-                tooltip: 'Remove subtask',
-                iconSize: 14,
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _removeSubtask(sub),
-                icon: Icon(Symbols.close),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Not on a task that isn't saved yet: there's nothing
+                  // to take it off.
+                  if (!_isNew)
+                    IconButton(
+                      tooltip: 'Promote to task',
+                      iconSize: 14,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _promote(sub),
+                      icon: Icon(Symbols.arrow_outward),
+                    ),
+                  IconButton(
+                    tooltip: 'Remove subtask',
+                    iconSize: 14,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _removeSubtask(sub),
+                    icon: Icon(Symbols.close),
+                  ),
+                ],
               ),
             ),
             ReorderableDragStartListener(

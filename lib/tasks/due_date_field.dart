@@ -6,6 +6,7 @@ import '../app_theme.dart';
 import 'due_date.dart';
 import '../widgets/selected_text.dart';
 import 'form_buttons.dart';
+import '../widgets/sidebar_drawer.dart';
 
 /// Faded white, like the form's placeholders.
 
@@ -37,7 +38,9 @@ class DueDateField extends StatelessWidget {
     // form's fields sit beside their labels).
     return Wrap(
       spacing: 16,
-      runSpacing: 8,
+      // The time's line (when it wraps under the date) closer while the
+      // sidebar is hidden (a narrow window).
+      runSpacing: sidebarCollapsed(context) ? -8 : 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         _withClear(
@@ -154,11 +157,37 @@ class _DateField extends StatefulWidget {
   State<_DateField> createState() => _DateFieldState();
 }
 
-class _DateFieldState extends State<_DateField> {
+class _DateFieldState extends State<_DateField>
+    with SingleTickerProviderStateMixin {
   late final _controller = AppTextController(text: _label(widget.date))
     ..addListener(_onTyped);
   final _focus = FocusNode();
   final _calendar = OverlayPortalController();
+
+  /// Fades the calendar in and out, as the fade menus do.
+  late final _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+  );
+  late final _opacity = CurvedAnimation(parent: _fade, curve: Curves.easeOut);
+
+  /// Shown (or fading in); false while it fades out.
+  bool _calendarOpen = false;
+
+  void _showCalendar() {
+    _calendarOpen = true;
+    _calendar.show();
+    _fade.forward();
+  }
+
+  void _hideCalendar() {
+    if (!_calendarOpen) return;
+    _calendarOpen = false;
+    // Hidden once it's faded out (unless it was shown again meanwhile).
+    _fade.reverse().whenComplete(() {
+      if (!_calendarOpen && mounted) _calendar.hide();
+    });
+  }
 
   /// The day the calendar shows: what's typed so far, if it's a date.
   DateTime? _preview;
@@ -175,9 +204,9 @@ class _DateFieldState extends State<_DateField> {
     super.initState();
     _focus.addListener(() {
       if (_focus.hasFocus) {
-        _calendar.show();
+        _showCalendar();
       } else {
-        _calendar.hide();
+        _hideCalendar();
         _commit();
       }
     });
@@ -195,6 +224,8 @@ class _DateFieldState extends State<_DateField> {
   void dispose() {
     _controller.dispose();
     _focus.dispose();
+    _opacity.dispose();
+    _fade.dispose();
     super.dispose();
   }
 
@@ -222,7 +253,7 @@ class _DateFieldState extends State<_DateField> {
   void _pick(DateTime day) {
     _controller.text = _label(day);
     widget.onChanged(day);
-    _calendar.hide();
+    _hideCalendar();
     _focus.unfocus();
   }
 
@@ -249,22 +280,28 @@ class _DateFieldState extends State<_DateField> {
           width: _calendarWidth,
           // Clicks in the calendar don't count as leaving the box.
           child: TextFieldTapRegion(
-            child: Material(
-              color: context.colors.surface,
-              elevation: 8,
-              shape: RoundedRectangleBorder(
-                borderRadius: formRadius,
-                side: BorderSide(color: context.colors.formBorder),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                height: _calendarHeight,
-                child: _MonthCalendar(
-                  // Rebuilt when a typed date moves it to another month.
-                  key: ValueKey(shown),
-                  initialMonth: shown,
-                  selected: widget.date,
-                  onPicked: _pick,
+            // The fade menus' look: fading in and out, outlined, no shadow.
+            child: FadeTransition(
+              opacity: _opacity,
+              child: Material(
+                color:
+                    PopupMenuTheme.of(context).color ?? context.colors.surface,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: formRadius,
+                  side: BorderSide(color: context.colors.formBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  height: _calendarHeight,
+                  child: _MonthCalendar(
+                    // Rebuilt when a typed date moves it to another month.
+                    key: ValueKey(shown),
+                    initialMonth: shown,
+                    selected: widget.date,
+                    onPicked: _pick,
+                  ),
                 ),
               ),
             ),
@@ -274,7 +311,7 @@ class _DateFieldState extends State<_DateField> {
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            _calendar.hide();
+            _hideCalendar();
           },
         },
         child: TextField(
@@ -290,10 +327,10 @@ class _DateFieldState extends State<_DateField> {
           showCursor: false,
           enableInteractiveSelection: false,
           mouseCursor: SystemMouseCursors.click,
-          onTap: _calendar.show,
+          onTap: _showCalendar,
           onSubmitted: (_) {
             _commit();
-            _calendar.hide();
+            _hideCalendar();
           },
           decoration: _boxDecoration(
             context,
@@ -428,68 +465,73 @@ class _TimeFieldState extends State<_TimeField> {
         alignment: Alignment.topLeft,
         minWidth: _timeListWidth,
         maxWidth: _timeListWidth,
-        child: Material(
-          color: context.colors.surface,
-          elevation: 8,
-          shape: RoundedRectangleBorder(
-            borderRadius: formRadius,
-            side: BorderSide(color: context.colors.formBorder),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 240),
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              shrinkWrap: true,
-              itemCount: options.length,
-              // Each item in a Builder: its own context, so keeping the
-              // highlighted one in view reveals that item (the list's
-              // context revealed the whole list, jumping it about).
-              itemBuilder: (context, i) => Builder(
-                builder: (context) {
-                  final option = options.elementAt(i);
-                  final highlighted =
-                      AutocompleteHighlightedOption.of(context) == i;
-                  if (highlighted && _scrolledTo != i) {
-                    // Keep the highlighted time in view as the arrow keys move
-                    // it: scrolled only as far as needed (centring it jumped
-                    // the list ~20 rows down on opening).
-                    final down = i > (_scrolledTo ?? -1);
-                    _scrolledTo = i;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (context.mounted) {
-                        Scrollable.ensureVisible(
-                          context,
-                          alignmentPolicy: down
-                              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-                              : ScrollPositionAlignmentPolicy
-                                    .keepVisibleAtStart,
-                        );
-                      }
-                    });
-                  }
-                  return InkWell(
-                    onTap: () => onSelected(option),
-                    splashFactory: NoSplash.splashFactory,
-                    child: Container(
-                      color: highlighted
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+        // The fade menus' look: fading in, outlined, no shadow, its rows
+        // full width and square.
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+          builder: (context, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
+          child: Material(
+            color: PopupMenuTheme.of(context).color ?? context.colors.surface,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: formRadius,
+              side: BorderSide(color: context.colors.formBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                itemCount: options.length,
+                // Each item in a Builder: its own context, so keeping the
+                // highlighted one in view reveals that item (the list's
+                // context revealed the whole list, jumping it about).
+                itemBuilder: (context, i) => Builder(
+                  builder: (context) {
+                    final option = options.elementAt(i);
+                    final highlighted =
+                        AutocompleteHighlightedOption.of(context) == i;
+                    if (highlighted && _scrolledTo != i) {
+                      // Keep the highlighted time in view as the arrow keys move
+                      // it: scrolled only as far as needed (centring it jumped
+                      // the list ~20 rows down on opening).
+                      final down = i > (_scrolledTo ?? -1);
+                      _scrolledTo = i;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (context.mounted) {
+                          Scrollable.ensureVisible(
+                            context,
+                            alignmentPolicy: down
+                                ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+                                : ScrollPositionAlignmentPolicy
+                                      .keepVisibleAtStart,
+                          );
+                        }
+                      });
+                    }
+                    return InkWell(
+                      onTap: () => onSelected(option),
+                      splashFactory: NoSplash.splashFactory,
+                      // The highlighted one (↑ ↓) in the hover shade, as in
+                      // the pickers.
+                      child: Container(
+                        color: highlighted ? context.colors.hover : null,
+                        height: 36,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          _optionLabel(option),
+                          style: const TextStyle(fontSize: 13),
+                        ),
                       ),
-                      child: Text(
-                        _optionLabel(option),
-                        style: highlighted
-                            ? TextStyle(
-                                color: Theme.of(context).colorScheme.onPrimary,
-                              )
-                            : null,
-                      ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),

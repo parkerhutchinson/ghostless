@@ -40,6 +40,100 @@ void main() {
   ];
 
   group('TaskRepository', () {
+    test('promoteSubtask makes a subtask a task in the first column', () {
+      final columns = TaskRepository(
+        store,
+        dir,
+        columnFor: (_, status) => status.isEmpty ? 'first' : status,
+      );
+      final t = columns.create(
+        originId: pid,
+        title: 'Trip',
+        status: 'doing',
+        subtasks: const [
+          Subtask(id: 'a', title: 'Book flights'),
+          Subtask(id: 'b', title: 'Pack', done: true),
+        ],
+      );
+      columns.create(originId: pid, title: 'Already there', status: 'first');
+
+      final promoted = columns.promoteSubtask(t.id, 'a', projectId: pid)!;
+      expect(promoted.title, 'Book flights');
+      expect(promoted.status, 'first');
+      expect(promoted.originId, pid);
+      expect(promoted.isCompletedIn(pid), isFalse);
+      // At the top of the column.
+      expect(
+        [for (final x in columns.viewsIn(pid)) if (x.status == 'first') x.title],
+        ['Book flights', 'Already there'],
+      );
+      expect(columns.get(t.id)!.subtasks, const [
+        Subtask(id: 'b', title: 'Pack', done: true),
+      ]);
+
+      // A checked-off subtask stays checked off; an edited title wins.
+      final packed = columns.promoteSubtask(
+        t.id,
+        'b',
+        projectId: pid,
+        title: ' Pack bags ',
+        assigneeId: 'p1',
+      )!;
+      expect(columns.get(packed.id)!.title, 'Pack bags');
+      expect(columns.get(packed.id)!.isCompletedIn(pid), isTrue);
+      expect(columns.get(packed.id)!.assigneeId, 'p1');
+      expect(columns.get(t.id)!.subtasks, isEmpty);
+
+      expect(columns.promoteSubtask('missing', 'a', projectId: pid), isNull);
+    });
+
+    test('unpromoteSubtask deletes the task and puts the subtask back', () {
+      final columns = TaskRepository(
+        store,
+        dir,
+        columnFor: (_, status) => status.isEmpty ? 'first' : status,
+      );
+      final t = columns.create(
+        originId: pid,
+        title: 'Trip',
+        status: 'doing',
+        subtasks: const [
+          Subtask(id: 'a', title: 'Book flights'),
+          Subtask(id: 'b', title: 'Pack'),
+        ],
+      );
+      final promoted = columns.promoteSubtask(t.id, 'a', projectId: pid)!;
+      // Edited in its own form before Undo: the edits come back with it.
+      columns.save(
+        columns.get(promoted.id)!
+            .copyWith(title: 'Book trains')
+            .withCompleted(pid, true),
+      );
+
+      columns.unpromoteSubtask(
+        promoted.id,
+        taskId: t.id,
+        subtask: const Subtask(id: 'a', title: 'Book flights'),
+        index: 0,
+        projectId: pid,
+      );
+      expect(columns.get(promoted.id), isNull);
+      expect(columns.get(t.id)!.subtasks, const [
+        Subtask(id: 'a', title: 'Book trains', done: true),
+        Subtask(id: 'b', title: 'Pack'),
+      ]);
+
+      // Twice is harmless: not added again.
+      columns.unpromoteSubtask(
+        promoted.id,
+        taskId: t.id,
+        subtask: const Subtask(id: 'a', title: 'Book flights'),
+        index: 5,
+        projectId: pid,
+      );
+      expect(columns.get(t.id)!.subtasks.length, 2);
+    });
+
     test('subtasks round-trip in order; old records have none', () {
       final t = repo.create(
         originId: pid,

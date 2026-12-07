@@ -24,7 +24,6 @@ import '../widgets/sidebar_drawer.dart';
 import '../developer/developer_page.dart';
 import '../settings/settings_dialog.dart';
 import '../settings/settings_repository.dart';
-import '../tasks/form_buttons.dart';
 import '../tasks/tasks_page.dart';
 import '../widgets/undo_snack_bar.dart';
 import '../profiles/profile.dart';
@@ -40,6 +39,7 @@ import '../app_theme.dart';
 import '../widgets/watched.dart';
 import '../focus/focus_page.dart';
 import '../focus/focus_session.dart';
+import '../widgets/confirm_dialog.dart';
 
 /// Sidebar of projects next to the selected project's tasks.
 class Workspace extends StatefulWidget {
@@ -417,30 +417,17 @@ class _WorkspaceState extends State<Workspace> {
   Future<bool> _confirmDelete(Project project, int count, int shared) async =>
       await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => ConfirmDeleteDialog(
           backgroundColor: context.colors.surface,
-          title: Text('Delete "${project.name}"?'),
-          content: Text(
-            [
-              '${count == 1 ? 'Its 1 task' : 'Its $count tasks'} will be '
-                  'deleted too.',
-              if (shared > 0)
-                '$shared task${shared == 1 ? '' : 's'} multi-homed here from '
-                    'other projects will stay in ${shared == 1 ? 'its' : 'their'} '
-                    'own project${shared == 1 ? '' : 's'}.',
-            ].join(' '),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: deleteButtonStyle(),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete project'),
-            ),
-          ],
+          title: 'Delete "${project.name}"?',
+          content: [
+            '${count == 1 ? 'Its 1 task' : 'Its $count tasks'} will be '
+                'deleted too.',
+            if (shared > 0)
+              '$shared task${shared == 1 ? '' : 's'} multi-homed here from '
+                  'other projects will stay in ${shared == 1 ? 'its' : 'their'} '
+                  'own project${shared == 1 ? '' : 's'}.',
+          ].join(' '),
         ),
       ) ??
       false;

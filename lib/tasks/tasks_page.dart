@@ -25,12 +25,12 @@ import 'task.dart';
 import 'task_board.dart';
 import 'task_card.dart';
 import 'task_sort.dart';
-import 'form_buttons.dart';
 import 'task_editor.dart';
 import 'task_repository.dart';
 import '../app_theme.dart';
 import '../widgets/sliding_toggle.dart';
 import '../widgets/expand_reveal.dart';
+import '../widgets/confirm_dialog.dart';
 
 enum TaskView { board, list, dashboard }
 
@@ -160,6 +160,7 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
 
   Future<void> _open(Task task) async {
     _openTask.value = task.id;
+    var open = task.id;
     await showTaskEditor(
       context,
       widget.repo,
@@ -167,9 +168,12 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
       projectId: widget.projectId,
       projects: widget.projects,
       projectRepo: widget.projectRepo,
-      onDelete: task.originId == widget.projectId ? _delete : null,
+      // Offered only for tasks from this project (the form checks).
+      onDelete: _delete,
+      // A subtask was promoted: the form switched to it; outline its card.
+      onPromoted: (t) => _openTask.value = open = t.id,
     );
-    if (_openTask.value == task.id) _openTask.value = null;
+    if (_openTask.value == open) _openTask.value = null;
   }
 
   @override
@@ -397,23 +401,11 @@ class _TasksPageState extends State<TasksPage> with TickerProviderStateMixin {
   ) async =>
       await showPaneDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Delete "${column.title}"?'),
-          content: Text(
-            'Its $count task${count == 1 ? '' : 's'} will move to '
-            '"${target.title}".',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: deleteButtonStyle(),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete column'),
-            ),
-          ],
+        builder: (context) => ConfirmDeleteDialog(
+          title: 'Delete "${column.title}"?',
+          content:
+              'Its $count task${count == 1 ? '' : 's'} will move to '
+              '"${target.title}".',
         ),
       ) ??
       false;
@@ -982,7 +974,8 @@ class _Header extends StatelessWidget {
       // Closer than other pages' headers (32).
       gap: 25,
       child: Row(
-        spacing: 12,
+        // The buttons closer together under 600px.
+        spacing: MediaQuery.sizeOf(context).width < 600 ? 6 : 12,
         children: [
           ?_leading(context),
           // Takes all the free space, so the view toggle sits at the far right.
@@ -1033,14 +1026,12 @@ class _Header extends StatelessWidget {
                           : titleColor.withValues(alpha: 0.6),
                     ),
                   ),
-                if (onStatus case final open?) ...[
-                  const SizedBox(width: 4),
+                if (onStatus case final open?)
                   _StatusChip(
                     status: status,
                     onOpen: open,
                     dotOnly: compactStatus,
                   ),
-                ],
               ],
             ),
           ),
@@ -1308,11 +1299,13 @@ class _TaskListState extends State<_TaskList> {
                   child: BottomFade(
                     child: ListView.builder(
                       controller: _scroll,
+                      // Scrolled to the end, "Add section" sits 24 clear
+                      // above the New task button, not against it.
                       padding: const EdgeInsets.fromLTRB(
                         24,
                         0,
                         24,
-                        fabClearance,
+                        fabClearance + 24,
                       ),
                       itemCount: items.length + 1,
                       // Rows keep their state (hover, open menus) as items
@@ -1366,7 +1359,11 @@ class _TaskListState extends State<_TaskList> {
 
   /// The space above a section's heading: dropping a task there puts it at
   /// the end of the section before ([previous]'s), with a line to show it.
+  /// Narrow, the section before already leaves its sideways scrollbar's
+  /// gutter under it: that much less space here (none left under 0), so
+  /// what follows doesn't move down when the scrollbars appear.
   Widget _endTarget(_ListItem? previous, {double height = 12}) {
+    if (_narrow) height = math.max(0, height - _sidewaysGutter);
     if (previous == null || previous.group.isEmpty) {
       return SizedBox(height: height);
     }

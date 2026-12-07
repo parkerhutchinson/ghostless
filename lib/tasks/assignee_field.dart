@@ -99,6 +99,7 @@ class _AssigneeFieldState extends State<AssigneeField> {
     controller: _text,
     focusNode: _focus,
     hint: 'Search people',
+    emptyText: 'No one found',
     count: (text) => _matches(text).length,
     list: (context, text, highlight) {
       final people = _matches(text);

@@ -10,6 +10,7 @@ import '../projects/project.dart';
 import '../projects/project_logo.dart';
 import '../projects/project_repository.dart';
 import '../tasks/form_buttons.dart' show formFieldConstraints;
+import '../tasks/task_card.dart' show DoneButton, taskCheckboxSize;
 import '../tasks/task_repository.dart';
 import '../widgets/selected_text.dart';
 import 'exporter.dart';
@@ -138,7 +139,6 @@ class _ExportSectionState extends State<ExportSection> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final none = _chosen.isEmpty;
     final shown = _shown;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureList());
@@ -252,24 +252,21 @@ class _ExportSectionState extends State<ExportSection> {
                             if (!_chosen.remove(p.id)) _chosen.add(p.id);
                           }),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             child: Row(
                               spacing: 8,
                               children: [
-                                Checkbox(
-                                  value: _chosen.contains(p.id),
-                                  shape: formShape,
-                                  activeColor: scheme.primary,
-                                  checkColor: scheme.onPrimary,
-                                  side: BorderSide(
-                                    color: context.colors.mutedText,
-                                    width: 1.5,
-                                  ),
-                                  onChanged: (on) => setState(() {
-                                    if (on ?? false) {
+                                // The tasks' checkbox (board and list).
+                                DoneButton(
+                                  done: _chosen.contains(p.id),
+                                  size: taskCheckboxSize,
+                                  tooltip: '',
+                                  onPressed: () => setState(() {
+                                    if (!_chosen.remove(p.id)) {
                                       _chosen.add(p.id);
-                                    } else {
-                                      _chosen.remove(p.id);
                                     }
                                   }),
                                 ),

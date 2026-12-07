@@ -84,6 +84,21 @@ buttons, as `ColumnHeader` does.
 - The count chip is square on the square pages (Activity, Company, the
   list view; `squareCount`), 4px elsewhere.
 
+### Dropdown menus: the sort menu's style
+
+Every new dropdown or pop-up menu (a picker, a ⋯ menu, a select's
+list) looks and behaves like the board's sort menu (`BoardSortButton`),
+without being asked: it fades in and out at full size, outlined, with
+no shadow, its right edge at the button's, and it closes half a second
+after the pointer leaves it. Open it with `showFadeMenu` (or
+`LeftMenuButton` with `fade: true`), both in
+`lib/widgets/left_menu_button.dart`, passing `closeAfterLeaving:
+const Duration(milliseconds: 500)`; never Material's `MenuAnchor`,
+`DropdownButton` menu or a bare `showMenu`. Items are `PopupMenuItem`s
+36 tall, text 13, with a check (`Symbols.check`, 16) at the right of
+the one in effect, kept enabled so they don't dim (see the list
+table's Column picker, `_ColumnLabel` in `task_card.dart`).
+
 ### Form fields: one height
 
 Every boxed one-line field is the same height, **36px**

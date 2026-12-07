@@ -7,17 +7,29 @@ import '../app_theme.dart';
 import '../layout.dart';
 import '../settings/background.dart';
 import 'blur.dart';
+import 'sidebar_drawer.dart';
 
 /// Height of a page header's row (title, view toggle, buttons), so every
 /// page's [FrostedBar] is the same height.
 const pageHeaderHeight = 40.0;
 
-/// A page header's title size: half in a narrow window (under 700px).
+/// A page header's title size: half in a narrow window (under 700px),
+/// and 2 bigger whenever the sidebar is hidden.
 double pageTitleSize(BuildContext context) =>
-    MediaQuery.sizeOf(context).width < 700 ? 13 : 26;
+    (MediaQuery.sizeOf(context).width < 700 ? 13 : 26) +
+    (sidebarCollapsed(context) ? 2 : 0);
 
-/// Space above and below a page header's row, inside its glass.
-const _headerInset = titleBarHeight + 2;
+/// Space above and below a page header's row, inside its glass: 20 less
+/// than the title bar strip plus 2, so the header sits snug.
+const _headerInset = titleBarHeight - 18;
+
+/// Space above a page header's row: 20 more while the sidebar is hidden
+/// (under [sidebarCollapseWidth]), so the row clears the traffic lights,
+/// which then sit over the header.
+double _topInset(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < sidebarCollapseWidth
+    ? _headerInset + 20
+    : _headerInset;
 
 /// Space below a page header's row, down to its bottom edge: half as
 /// much in a narrow window (under 700px, where the title is half size).
@@ -27,7 +39,7 @@ double _bottomInset(BuildContext context) =>
 /// How far down from the top of the window a page header's bottom edge
 /// (its line) is.
 double pageHeaderBottom(BuildContext context) =>
-    _headerInset + pageHeaderHeight + _bottomInset(context);
+    _topInset(context) + pageHeaderHeight + _bottomInset(context);
 
 /// A page's header bar: frosted glass (the background blurred under a
 /// wash of the background color) across the pane's full width, from the
@@ -38,12 +50,13 @@ double pageHeaderBottom(BuildContext context) =>
 /// frost: it's the header on the background color, with a line along its
 /// bottom.
 class FrostedBar extends StatelessWidget {
-  const FrostedBar({super.key, required this.child, this.gap = _gap});
+  const FrostedBar({super.key, required this.child, this.gap});
   final Widget child;
 
   /// The gap below the header's row, above the page (halved in a narrow
-  /// window). A project's board, list and dashboard sit closer.
-  final double gap;
+  /// window, and over a background image). A project's board, list and
+  /// dashboard sit closer; the other views leave it null for [_gap].
+  final double? gap;
 
   static const _gap = 32.0;
 
@@ -53,7 +66,10 @@ class FrostedBar extends StatelessWidget {
     // How far up the glass fades out: all of it, from the top of the
     // window down through the gap, so it's soft.
     // Half the gap in a narrow window (under 700px).
-    final gap = MediaQuery.sizeOf(context).width < 700 ? this.gap / 2 : this.gap;
+    // Halved over a background image.
+    final full =
+        (this.gap ?? _gap) / (BackgroundImageScope.of(context) == null ? 1 : 2);
+    final gap = MediaQuery.sizeOf(context).width < 700 ? full / 2 : full;
     final fade = pageHeaderBottom(context) + gap;
     final row = SizedBox(
       height: pageHeaderHeight,
@@ -67,7 +83,12 @@ class FrostedBar extends StatelessWidget {
         padding: EdgeInsets.only(bottom: gap),
         child: _Glass(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(24, _headerInset, 24, bottomInset),
+            padding: EdgeInsets.fromLTRB(
+              24,
+              _topInset(context),
+              24,
+              bottomInset,
+            ),
             child: row,
           ),
         ),
@@ -77,7 +98,12 @@ class FrostedBar extends StatelessWidget {
     return _Glass(
       fade: fade,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(24, _headerInset, 24, bottomInset + gap),
+        padding: EdgeInsets.fromLTRB(
+          24,
+          _topInset(context),
+          24,
+          bottomInset + gap,
+        ),
         child: row,
       ),
     );
